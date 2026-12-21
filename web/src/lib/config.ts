@@ -10,6 +10,8 @@ export const IS_TESTNET = NETWORK_PASSPHRASE === Networks.TESTNET;
 export const RPC_URL =
   process.env.NEXT_PUBLIC_STELLAR_RPC_URL ?? "https://soroban-testnet.stellar.org";
 
+export const HORIZON_URL = IS_TESTNET ? "https://horizon-testnet.stellar.org" : "https://horizon.stellar.org";
+
 export const CONTRACT_ID = process.env.NEXT_PUBLIC_UNDO_CONTRACT_ID ?? "";
 
 /** Lumens, through their Stellar Asset Contract. Any SAC token works the same way. */
@@ -51,3 +53,26 @@ export const HOLDS = [
   { seconds: 3600, label: "1 hour" },
   { seconds: 86400, label: "1 day" },
 ] as const;
+
+/** How long a protected purchase waits for the buyer, in seconds. */
+export const DEADLINES = [
+  { seconds: 600, label: "10 min" },
+  { seconds: 86400, label: "1 day" },
+  { seconds: 3 * 86400, label: "3 days" },
+  { seconds: 7 * 86400, label: "7 days" },
+] as const;
+
+/** How often a scheduled payment repeats, in seconds. "Every minute" is there so it can be watched live. */
+export const REPEATS = [
+  { seconds: 0, label: "Once" },
+  { seconds: 60, label: "Every minute" },
+  { seconds: 86400, label: "Daily" },
+  { seconds: 7 * 86400, label: "Weekly" },
+  { seconds: 30 * 86400, label: "Monthly" },
+] as const;
+
+/**
+ * Who settles disputes on protected purchases for people using their own
+ * wallet. The test people bring their own referee, Undo Help.
+ */
+export const REFEREE = process.env.NEXT_PUBLIC_UNDO_REFEREE ?? "";

@@ -4,6 +4,7 @@ import {
   BASE_FEE,
   Contract,
   Keypair,
+  Memo,
   Operation,
   TransactionBuilder,
   nativeToScVal,
@@ -11,7 +12,7 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
-import { CONTRACT_ID, NETWORK_PASSPHRASE, RPC_URL, type Token } from "./config";
+import { CONTRACT_ID, HORIZON_URL, NETWORK_PASSPHRASE, RPC_URL, type Token } from "./config";
 
 export const server = new rpc.Server(RPC_URL, { allowHttp: RPC_URL.startsWith("http://") });
 
@@ -28,6 +29,51 @@ export enum Status {
   Returned = 3,
   /** The recipient couldn't hold the token, so the contract sent it home. */
   Bounced = 4,
+  /** A protected purchase the buyer disputed; the referee decides. */
+  Disputed = 5,
+  /** The referee gave a disputed purchase back to the buyer. */
+  Refunded = 6,
+}
+
+export enum Kind {
+  /** Held for an undo window, then delivered. */
+  Timed = 0,
+  /** Held until the buyer confirms, the deadline passes, or a referee decides. */
+  Protected = 1,
+}
+
+export enum RequestStatus {
+  Open = 0,
+  Paid = 1,
+  Declined = 2,
+  Cancelled = 3,
+}
+
+export interface MoneyRequest {
+  id: number;
+  requester: string;
+  payer: string;
+  token: string;
+  amount: bigint;
+  memo: string;
+  createdAt: number;
+  status: RequestStatus;
+  payment: number;
+}
+
+export interface Schedule {
+  id: number;
+  from: string;
+  to: string;
+  token: string;
+  amount: bigint;
+  memo: string;
+  every: number;
+  hold: number;
+  nextAt: number;
+  left: number;
+  active: boolean;
+  payments: number[];
 }
 
 export interface Payment {
@@ -43,6 +89,9 @@ export interface Payment {
   instant: boolean;
   /** When it was delivered, undone or sent back. 0 while held. */
   settledAt: number;
+  kind: Kind;
+  /** Who settles a dispute on a protected purchase. */
+  referee?: string;
 }
 
 export interface Standing {
@@ -51,6 +100,7 @@ export interface Standing {
   delivered: number;
   undone: number;
   returned: number;
+  refunded: number;
 }
 
 // Readers simulate with a throwaway source; nothing is ever submitted.
@@ -79,6 +129,16 @@ const CONTRACT_ERRORS: Record<number, string> = {
   7: "That payment has already been settled.",
   8: "The undo window has closed. The money is on its way to the recipient.",
   9: "This payment is still in its undo window.",
+  10: "Protected purchases can't be undone. Confirm it, or report a problem.",
+  11: "Only protected purchases can be confirmed or disputed.",
+  12: "The referee has to be someone other than the buyer and the seller.",
+  13: "That purchase isn't disputed.",
+  14: "Usernames are 3 to 20 characters: lowercase letters, numbers and _.",
+  15: "That username is taken. Try another.",
+  16: "That request has already been paid, declined or cancelled.",
+  17: "Pick at least 1 minute between payments, and at most 120 payments.",
+  18: "The next payment in this schedule isn't due yet.",
+  19: "This schedule has finished or been stopped.",
 };
 
 function explain(raw: string): string {
@@ -91,6 +151,35 @@ function explain(raw: string): string {
   return raw.length > 220 ? `${raw.slice(0, 220)}…` : raw;
 }
 
+/*
+  The public testnet RPC simulates transactions in one shared queue, and
+  turns callers away when it's full ("preflight queue full"). So we keep at
+  most a few simulations in flight from this page, and when we're turned
+  away, wait a moment and try again instead of failing.
+*/
+const MAX_IN_FLIGHT = 3;
+let inFlight = 0;
+const waiting: (() => void)[] = [];
+
+async function gently<T>(run: () => Promise<T>): Promise<T> {
+  if (inFlight >= MAX_IN_FLIGHT) await new Promise<void>((r) => waiting.push(r));
+  inFlight++;
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await run();
+      } catch (e) {
+        const busy = /queue full|too many requests|429|503|rate limit/i.test(String((e as Error)?.message ?? e));
+        if (!busy || attempt >= 4) throw e;
+        await new Promise((r) => setTimeout(r, 500 * 2 ** attempt + Math.random() * 300));
+      }
+    }
+  } finally {
+    inFlight--;
+    waiting.shift()?.();
+  }
+}
+
 async function simulate(method: string, args: xdr.ScVal[], contractId = CONTRACT_ID) {
   const tx = new TransactionBuilder(new Account(READ_SOURCE, "0"), {
     fee: BASE_FEE,
@@ -99,7 +188,12 @@ async function simulate(method: string, args: xdr.ScVal[], contractId = CONTRACT
     .addOperation(new Contract(contractId).call(method, ...args))
     .setTimeout(30)
     .build();
-  const sim = await server.simulateTransaction(tx);
+  const sim = await gently(async () => {
+    const r = await server.simulateTransaction(tx);
+    // A busy server can come back as a simulation error too.
+    if (rpc.Api.isSimulationError(r) && /queue full/i.test(r.error)) throw new Error(r.error);
+    return r;
+  });
   if (rpc.Api.isSimulationError(sim)) throw new TxError(explain(sim.error));
   if (!sim.result) throw new TxError(`No result from ${method}`);
   return scValToNative(sim.result.retval);
@@ -117,7 +211,7 @@ async function invokeOnce(signer: Signer, method: string, args: xdr.ScVal[]) {
 
   let prepared;
   try {
-    prepared = await server.prepareTransaction(built);
+    prepared = await gently(() => server.prepareTransaction(built));
   } catch (e) {
     throw new TxError(explain(String((e as Error).message ?? e)));
   }
@@ -130,6 +224,8 @@ async function invokeOnce(signer: Signer, method: string, args: xdr.ScVal[]) {
 
   const done = await server.pollTransaction(sent.hash, { attempts: 30 });
   if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
+    // Leave the details in the console for whoever is debugging.
+    console.warn(`undo: ${method} failed on chain`, sent.hash, done);
     throw new RejectedError("The network rejected this transaction.", sent.hash);
   }
   return {
@@ -169,6 +265,8 @@ function toPayment(raw: Record<string, unknown>): Payment {
     status: Number(raw.status) as Status,
     instant: Boolean(raw.instant),
     settledAt: Number(raw.settled_at ?? 0),
+    kind: Number(raw.kind ?? 0) as Kind,
+    referee: raw.referee ? String(raw.referee) : undefined,
   };
 }
 
@@ -179,10 +277,74 @@ function toStanding(raw: Record<string, unknown>): Standing {
     delivered: Number(raw.delivered ?? 0),
     undone: Number(raw.undone ?? 0),
     returned: Number(raw.returned ?? 0),
+    refunded: Number(raw.refunded ?? 0),
+  };
+}
+
+function toRequest(raw: Record<string, unknown>): MoneyRequest {
+  return {
+    id: Number(raw.id),
+    requester: String(raw.requester),
+    payer: String(raw.payer),
+    token: String(raw.token),
+    amount: BigInt(raw.amount as bigint),
+    memo: String(raw.memo ?? ""),
+    createdAt: Number(raw.created_at),
+    status: Number(raw.status) as RequestStatus,
+    payment: Number(raw.payment ?? 0),
+  };
+}
+
+function toSchedule(raw: Record<string, unknown>): Schedule {
+  return {
+    id: Number(raw.id),
+    from: String(raw.from),
+    to: String(raw.to),
+    token: String(raw.token),
+    amount: BigInt(raw.amount as bigint),
+    memo: String(raw.memo ?? ""),
+    every: Number(raw.every),
+    hold: Number(raw.hold),
+    nextAt: Number(raw.next_at),
+    left: Number(raw.left),
+    active: Boolean(raw.active),
+    payments: ((raw.payments as unknown[]) ?? []).map(Number),
   };
 }
 
 // ---- reads ---------------------------------------------------------------
+
+export async function refereeing(referee: string): Promise<Payment[]> {
+  const list = (await simulate("refereeing", [addr(referee)])) as Record<string, unknown>[];
+  return list.map(toPayment);
+}
+
+export async function requestsFor(payer: string): Promise<MoneyRequest[]> {
+  const list = (await simulate("requests_for", [addr(payer)])) as Record<string, unknown>[];
+  return list.map(toRequest);
+}
+
+export async function requestsBy(requester: string): Promise<MoneyRequest[]> {
+  const list = (await simulate("requests_by", [addr(requester)])) as Record<string, unknown>[];
+  return list.map(toRequest);
+}
+
+export async function schedulesBy(from: string): Promise<Schedule[]> {
+  const list = (await simulate("schedules_by", [addr(from)])) as Record<string, unknown>[];
+  return list.map(toSchedule);
+}
+
+/** The account behind a username, or null. */
+export async function resolveName(name: string): Promise<string | null> {
+  const r = await simulate("resolve", [nativeToScVal(name, { type: "string" })]);
+  return r ? String(r) : null;
+}
+
+/** The username an account has claimed, or null. */
+export async function nameOf(account: string): Promise<string | null> {
+  const r = await simulate("name_of", [addr(account)]);
+  return r ? String(r) : null;
+}
 
 export async function outgoing(owner: string): Promise<Payment[]> {
   const list = (await simulate("outgoing", [addr(owner)])) as Record<string, unknown>[];
@@ -272,6 +434,84 @@ export async function send(
   return { hash: r.hash, id: Number(r.value) };
 }
 
+export async function sendProtected(
+  signer: Signer,
+  token: Token,
+  to: string,
+  amount: bigint,
+  deadlineSeconds: number,
+  referee: string,
+  memo: string,
+): Promise<{ hash: string; id: number }> {
+  const r = await invoke(signer, "send_protected", [
+    addr(signer.address),
+    addr(to),
+    addr(token.contract),
+    nativeToScVal(amount, { type: "i128" }),
+    u64(deadlineSeconds),
+    addr(referee),
+    nativeToScVal(memo, { type: "string" }),
+  ]);
+  return { hash: r.hash, id: Number(r.value) };
+}
+
+export const confirm = (signer: Signer, id: number) => invoke(signer, "confirm", [u64(id)]);
+export const dispute = (signer: Signer, id: number) => invoke(signer, "dispute", [u64(id)]);
+export const settle = (signer: Signer, id: number, toSeller: boolean) =>
+  invoke(signer, "settle", [u64(id), nativeToScVal(toSeller)]);
+
+export const setName = (signer: Signer, name: string) =>
+  invoke(signer, "set_name", [addr(signer.address), nativeToScVal(name, { type: "string" })]);
+
+export async function request(
+  signer: Signer,
+  token: Token,
+  payer: string,
+  amount: bigint,
+  memo: string,
+): Promise<{ hash: string; id: number }> {
+  const r = await invoke(signer, "request", [
+    addr(signer.address),
+    addr(payer),
+    addr(token.contract),
+    nativeToScVal(amount, { type: "i128" }),
+    nativeToScVal(memo, { type: "string" }),
+  ]);
+  return { hash: r.hash, id: Number(r.value) };
+}
+
+export async function payRequest(signer: Signer, id: number, hold: number) {
+  const r = await invoke(signer, "pay_request", [u64(id), u64(hold)]);
+  return { hash: r.hash, id: Number(r.value) };
+}
+export const declineRequest = (signer: Signer, id: number) => invoke(signer, "decline_request", [u64(id)]);
+export const cancelRequest = (signer: Signer, id: number) => invoke(signer, "cancel_request", [u64(id)]);
+
+export async function schedule(
+  signer: Signer,
+  token: Token,
+  to: string,
+  amount: bigint,
+  every: number,
+  count: number,
+  hold: number,
+  memo: string,
+): Promise<{ hash: string; id: number }> {
+  const r = await invoke(signer, "schedule", [
+    addr(signer.address),
+    addr(to),
+    addr(token.contract),
+    nativeToScVal(amount, { type: "i128" }),
+    u64(every),
+    nativeToScVal(count, { type: "u32" }),
+    u64(hold),
+    nativeToScVal(memo, { type: "string" }),
+  ]);
+  return { hash: r.hash, id: Number(r.value) };
+}
+export const runSchedule = (signer: Signer, id: number) => invoke(signer, "run_schedule", [u64(id)]);
+export const stopSchedule = (signer: Signer, id: number) => invoke(signer, "stop_schedule", [u64(id)]);
+
 export const undo = (signer: Signer, id: number) => invoke(signer, "undo", [u64(id)]);
 export const release = (signer: Signer, id: number) => invoke(signer, "release", [u64(id)]);
 export const sendBack = (signer: Signer, id: number) => invoke(signer, "send_back", [u64(id)]);
@@ -279,11 +519,12 @@ export const setTrusted = (signer: Signer, contact: string, trusted: boolean) =>
   invoke(signer, "set_trusted", [addr(signer.address), addr(contact), nativeToScVal(trusted)]);
 
 /** Submit ordinary (non-contract) Stellar operations, e.g. a trustline or a swap. */
-async function submitClassic(signer: Signer, ops: xdr.Operation[]): Promise<{ hash: string }> {
+async function submitClassic(signer: Signer, ops: xdr.Operation[], memo?: Memo): Promise<{ hash: string }> {
   const account = await server.getAccount(signer.address);
   const builder = new TransactionBuilder(account, {
     fee: String(Number(BASE_FEE) * 10),
     networkPassphrase: NETWORK_PASSPHRASE,
+    memo,
   });
   for (const op of ops) builder.addOperation(op);
   const tx = builder.setTimeout(60).build();
@@ -295,6 +536,32 @@ async function submitClassic(signer: Signer, ops: xdr.Operation[]): Promise<{ ha
     throw new TxError("The network rejected this transaction.", sent.hash);
   }
   return { hash: sent.hash };
+}
+
+function base64ToHex(b64: string): string {
+  return Array.from(atob(b64), (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+}
+
+/** A plain Stellar payment with a memo, the way anchors expect to be paid. */
+export function payAnchor(
+  signer: Signer,
+  token: Token,
+  to: string,
+  amount: string,
+  memo: { type: "text" | "id" | "hash"; value: string } | null,
+) {
+  const m = !memo
+    ? undefined
+    : memo.type === "id"
+      ? Memo.id(memo.value)
+      : memo.type === "hash"
+        ? Memo.hash(base64ToHex(memo.value))
+        : Memo.text(memo.value);
+  return submitClassic(
+    signer,
+    [Operation.payment({ destination: to, asset: token.asset ?? Asset.native(), amount })],
+    m,
+  );
 }
 
 /** Opt this account in to holding the token. */
@@ -319,6 +586,41 @@ export function swapXlmFor(signer: Signer, token: Token, xlm: string) {
       path: [],
     }),
   ]);
+}
+
+/**
+ * How much XLM it takes to end up with exactly `amount` of `token`, from
+ * Stellar's built-in exchange. Null if there's no route.
+ */
+export async function quoteXlmFor(token: Token, amount: bigint): Promise<bigint | null> {
+  if (!token.asset) return amount;
+  const url = `${HORIZON_URL}/paths/strict-receive?source_assets=native&destination_asset_type=credit_alphanum4&destination_asset_code=${token.asset.getCode()}&destination_asset_issuer=${token.asset.getIssuer()}&destination_amount=${toDecimal(amount)}`;
+  const res = await fetch(url);
+  if (!res.ok) return null;
+  const body = (await res.json()) as { _embedded?: { records?: { source_amount: string }[] } };
+  const best = body._embedded?.records?.[0]?.source_amount;
+  if (!best) return null;
+  return BigInt(Math.round(Number(best) * 1e7));
+}
+
+/** Buy exactly `amount` of `token` with XLM, spending at most `maxXlm`. */
+export function buyExact(signer: Signer, token: Token, amount: bigint, maxXlm: bigint) {
+  if (!token.asset) throw new Error("Nothing to buy for XLM itself.");
+  return submitClassic(signer, [
+    Operation.pathPaymentStrictReceive({
+      sendAsset: Asset.native(),
+      sendMax: toDecimal(maxXlm),
+      destination: signer.address,
+      destAsset: token.asset,
+      destAmount: toDecimal(amount),
+      path: [],
+    }),
+  ]);
+}
+
+function toDecimal(stroops: bigint): string {
+  const s = stroops.toString().padStart(8, "0");
+  return `${s.slice(0, -7)}.${s.slice(-7)}`;
 }
 
 export function keypairSigner(secret: string): Signer {

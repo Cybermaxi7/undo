@@ -67,3 +67,13 @@ export function initials(name: string): string {
   if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase();
   return name.slice(0, 2).toUpperCase();
 }
+
+/** A countdown short enough for the ring: 9:48, 23h 59m, 2d 4h. */
+export function formatRing(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  if (s < 3600) return formatCountdown(s);
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  if (d > 0) return `${d}d ${h}h`;
+  return `${h}h ${Math.floor((s % 3600) / 60)}m`;
+}

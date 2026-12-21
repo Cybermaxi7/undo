@@ -4,27 +4,40 @@ import { CONTRACT_ID, TOKENS } from "./config";
 import { keypairSigner, type Signer } from "./stellar";
 
 /**
- * Four test people, so anyone can try Undo without a wallet. Their keys
+ * Five test people, so anyone can try Undo without a wallet. Their keys
  * live in this browser only and hold testnet lumens from Friendbot.
  */
-export type Role = "you" | "mum" | "ada" | "quick";
+export type Role = "you" | "mum" | "ada" | "quick" | "help";
 
 export interface Person {
   role: Role;
   name: string;
+  /** Their Undo username, without the @. */
+  handle: string;
   about: string;
   secret: string;
   address: string;
 }
 
-const PEOPLE: { role: Role; name: string; about: string }[] = [
-  { role: "you", name: "Tunde", about: "You, to start with" },
-  { role: "mum", name: "Mum", about: "Tunde trusts her, so she's paid instantly" },
-  { role: "ada", name: "Ada", about: "Sells shoes online. Tunde has never paid her" },
-  { role: "quick", name: "Quick Deals NG", about: "Sells phones online. Two people have already taken money back" },
+const PEOPLE: { role: Role; name: string; handle: string; about: string }[] = [
+  { role: "you", name: "Tunde", handle: "tunde", about: "You, to start with" },
+  { role: "mum", name: "Mum", handle: "mum", about: "Tunde trusts her, so she's paid instantly" },
+  { role: "ada", name: "Ada", handle: "adashoes", about: "Sells shoes online. Tunde has never paid her" },
+  {
+    role: "quick",
+    name: "Quick Deals NG",
+    handle: "quickdeals",
+    about: "Sells phones online. Two people have already taken money back",
+  },
+  {
+    role: "help",
+    name: "Undo Help",
+    handle: "undohelp",
+    about: "The referee. Decides protected purchases when buyer and seller disagree",
+  },
 ];
 
-const KEY = "undo.cast.v2";
+const KEY = "undo.cast.v3";
 
 interface Saved {
   contract: string;
@@ -71,15 +84,15 @@ export interface SetupStep {
 }
 
 /**
- * Create and fund the four people, give them test USDC, then give Quick
+ * Create and fund the five people, give them test USDC, then give Quick
  * Deals NG a history: Mum and Ada each send it a little and take it back.
  */
 export async function setUpCast(onStep: (steps: SetupStep[]) => void): Promise<Person[]> {
   const steps: SetupStep[] = [
-    { label: "Create four test accounts", state: "working" },
+    { label: "Create five test accounts", state: "working" },
     { label: "Fund them with test lumens from Friendbot", state: "waiting" },
     { label: "Swap some lumens for test USDC on Stellar's exchange", state: "waiting" },
-    { label: "Tunde marks Mum as trusted", state: "waiting" },
+    { label: "Everyone claims a username, and Tunde marks Mum as trusted", state: "waiting" },
     { label: "Mum and Ada pay Quick Deals NG, then take it back", state: "waiting" },
   ];
   const tick = (i: number, state: SetupStep["state"]) => {
@@ -106,12 +119,13 @@ export async function setUpCast(onStep: (steps: SetupStep[]) => void): Promise<P
       people.map(async (p) => {
         const s = signerFor(p);
         await api.enableToken(s, usdc);
-        if (p.role !== "quick") await api.swapXlmFor(s, usdc, "2000");
+        if (p.role !== "quick" && p.role !== "help") await api.swapXlmFor(s, usdc, "2000");
       }),
     );
     tick(current++, "done");
 
     const [you, mum, ada, quick] = people;
+    await Promise.all(people.map((p) => api.setName(signerFor(p), p.handle)));
     await api.setTrusted(signerFor(you), mum.address, true);
     tick(current++, "done");
 
@@ -133,4 +147,9 @@ export async function setUpCast(onStep: (steps: SetupStep[]) => void): Promise<P
     tick(current, "failed");
     throw e;
   }
+}
+
+/** The referee protected purchases use: Undo Help for the test people. */
+export function refereeFor(cast: Person[] | null): string {
+  return cast?.find((p) => p.role === "help")?.address ?? "";
 }

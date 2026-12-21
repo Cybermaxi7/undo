@@ -3,13 +3,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HeldCard } from "@/components/HeldCard";
 import { GetPaid } from "@/components/GetPaid";
-import { SendPanel, type Balances } from "@/components/SendPanel";
+import { RequestPanel } from "@/components/RequestPanel";
+import { SendPanel, type Balances, type Sent } from "@/components/SendPanel";
 import { Wordmark } from "@/components/Wordmark";
-import { api, IS_PREVIEW, Status, type Payment, type Signer } from "@/lib/api";
-import { forgetCast, loadCast, setUpCast, signerFor, type Person, type SetupStep } from "@/lib/cast";
-import { CONTRACT_ID, EXPLORER, TOKENS, tokenByContract } from "@/lib/config";
+import {
+  api,
+  IS_PREVIEW,
+  Kind,
+  RequestStatus,
+  Status,
+  type MoneyRequest,
+  type Payment,
+  type Schedule,
+  type Signer,
+} from "@/lib/api";
+import { forgetCast, loadCast, refereeFor, setUpCast, signerFor, type Person, type SetupStep } from "@/lib/cast";
+import { CONTRACT_ID, EXPLORER, REFEREE, REPEATS, TOKENS, tokenByContract } from "@/lib/config";
 import { loadContacts, saveContact, takePaymentRequest, type Contact, type PaymentRequest } from "@/lib/contacts";
-import { formatAmount, formatBalance, formatWhen, initials, shortAddress } from "@/lib/format";
+import { formatAmount, formatBalance, formatCountdown, formatWhen, initials, shortAddress } from "@/lib/format";
 import { connectFreighter } from "@/lib/wallet";
 
 interface Me {
@@ -102,9 +113,9 @@ export default function AppPage() {
         {stage === "choose" ? (
           <>
             <p>
-              The quickest way is with four test people we create for you on Stellar testnet: you, your
-              mum, a shoe seller you&apos;ve never paid, and an account two people have already pulled
-              money back from. Their keys stay in this browser.
+              The quickest way is with five test people we create for you on Stellar testnet: you, your
+              mum, a shoe seller you&apos;ve never paid, an account two people have already pulled money
+              back from, and Undo Help, who settles disputes. Their keys stay in this browser.
             </p>
             <div className="gate__actions">
               <button className="btn" onClick={startWithCast}>
@@ -118,7 +129,7 @@ export default function AppPage() {
           </>
         ) : (
           <>
-            <p>This takes about half a minute. Every step is a real testnet transaction.</p>
+            <p>This takes under a minute. Every step is a real testnet transaction.</p>
             <ol className="steps" aria-live="polite">
               {steps.map((s) => (
                 <li key={s.label} className={`steps__item steps__item--${s.state}`}>
@@ -162,6 +173,16 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
+type Tab = "send" | "ask" | "paid";
+const TABS: { id: Tab; label: string }[] = [
+  { id: "send", label: "Send" },
+  { id: "ask", label: "Request" },
+  { id: "paid", label: "Get paid" },
+];
+// Keys for the "working" set, so request and schedule ids don't clash with payment ids.
+const REQ = 1_000_000_000;
+const SCH = 2_000_000_000;
+
 interface Notice {
   kind: "ok" | "error";
   text: string;
@@ -194,14 +215,21 @@ function Wallet({
   // Bumped on every refresh that changes payments, so the send panel re-checks the recipient.
   const [version, setVersion] = useState(0);
   const releasing = useRef<Set<number>>(new Set());
-  const [tab, setTab] = useState<"send" | "paid">("send");
+  const [tab, setTab] = useState<Tab>("send");
   const sentToFunding = useRef(false);
+  const [asked, setAsked] = useState<MoneyRequest[]>([]);
+  const [asking, setAsking] = useState<MoneyRequest[]>([]);
+  const [schedules, setSchedules] = useState<Schedule[]>([]);
+  const [disputes, setDisputes] = useState<Payment[]>([]);
+  const [handles, setHandles] = useState<Record<string, string | null>>({});
+  const running = useRef<Set<string>>(new Set());
 
   function onTabKey(e: React.KeyboardEvent) {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    const next = tab === "send" ? "paid" : "send";
+    const i = TABS.findIndex((t) => t.id === tab);
+    const next = TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length].id;
     setTab(next);
-    document.getElementById(next === "send" ? "tab-send" : "tab-paid")?.focus();
+    document.getElementById(`tab-${next}`)?.focus();
   }
 
   // Contacts: the test people plus anyone this account has saved a name for.
@@ -231,13 +259,26 @@ function Wallet({
       if (known) return known;
       // A payment link can carry the name its owner goes by.
       if (prefill?.to === a && prefill.name) return prefill.name;
-      return shortAddress(a);
+      const h = handles[a];
+      return h ? `@${h}` : shortAddress(a);
     },
-    [contacts, me, prefill],
+    [contacts, me, prefill, handles],
   );
 
-  const refresh = useCallback(async () => {
+  // Requests, schedules and disputes change less often than payments, so
+  // they're read on every third tick, and straight after anything you do.
+  const tick = useRef(0);
+  const refresh = useCallback(async (everything = true) => {
     try {
+      const slow = everything || tick.current++ % 3 === 0;
+      const extras = slow
+        ? Promise.all([
+            api.requestsFor(me.address),
+            api.requestsBy(me.address),
+            api.schedulesBy(me.address),
+            api.refereeing(me.address),
+          ])
+        : null;
       const [o, i, t, h, ...bals] = await Promise.all([
         api.outgoing(me.address),
         api.incoming(me.address),
@@ -245,6 +286,13 @@ function Wallet({
         api.canHold(TOKENS[1], me.address),
         ...TOKENS.map((tk) => api.balance(tk, me.address)),
       ]);
+      if (extras) {
+        const [rf, rb, sc, rr] = await extras;
+        setAsked(rf);
+        setAsking(rb);
+        setSchedules(sc);
+        setDisputes(rr.filter((p) => p.status === Status.Disputed));
+      }
       const sig = (list: Payment[]) => list.map((p) => `${p.id}:${p.status}`).join(",");
       setOut((prev) => {
         if (sig(prev) !== sig(o)) setVersion((v) => v + 1);
@@ -263,7 +311,8 @@ function Wallet({
       setOffset(t - Date.now() / 1000);
       setLoaded(true);
     } catch (e) {
-      setNotice({ kind: "error", text: `Couldn't reach Stellar: ${(e as Error).message}` });
+      // A missed background read isn't worth hiding the last message for; the next tick retries.
+      setNotice((n) => n ?? { kind: "error", text: `Couldn't reach Stellar: ${(e as Error).message}` });
     }
   }, [me.address]);
 
@@ -276,8 +325,13 @@ function Wallet({
     setLoaded(false);
     setNotice(null);
     setStamped(new Set());
+    setAsked([]);
+    setAsking([]);
+    setSchedules([]);
+    setDisputes([]);
+    tick.current = 0;
     refresh();
-    const t = setInterval(refresh, 4000);
+    const t = setInterval(() => refresh(false), 5000);
     return () => clearInterval(t);
   }, [refresh]);
 
@@ -286,8 +340,25 @@ function Wallet({
     return () => clearInterval(t);
   }, [offset]);
 
-  const heldOut = out.filter((p) => p.status === Status.Held);
-  const heldIn = inc.filter((p) => p.status === Status.Held);
+  const live = (p: Payment) => p.status === Status.Held || p.status === Status.Disputed;
+  const heldOut = out.filter(live);
+  const heldIn = inc.filter(live);
+
+  // Show @usernames for accounts that aren't in the address book.
+  useEffect(() => {
+    const seen = new Set<string>();
+    for (const p of [...out, ...inc, ...disputes]) [p.from, p.to, p.referee ?? ""].forEach((a) => seen.add(a));
+    for (const r of [...asked, ...asking]) [r.requester, r.payer].forEach((a) => seen.add(a));
+    for (const x of schedules) seen.add(x.to);
+    const unknown = [...seen].filter(
+      (a) => a && a !== me.address && !(a in handles) && !contacts.some((c) => c.address === a),
+    );
+    if (unknown.length === 0) return;
+    setHandles((h) => ({ ...h, ...Object.fromEntries(unknown.map((a) => [a, null])) }));
+    Promise.all(unknown.map((a) => api.nameOf(a).catch(() => null))).then((names) =>
+      setHandles((h) => ({ ...h, ...Object.fromEntries(unknown.map((a, n) => [a, names[n]])) })),
+    );
+  }, [out, inc, disputes, asked, asking, schedules, contacts, handles, me.address]);
 
   // When a window closes, the test people release the payment themselves.
   // A wallet user gets a button instead, so their wallet isn't asked to
@@ -295,7 +366,7 @@ function Wallet({
   useEffect(() => {
     if (me.kind !== "cast") return;
     for (const p of [...heldOut, ...heldIn]) {
-      if (now >= p.releaseAt + 1 && !releasing.current.has(p.id)) {
+      if (p.status === Status.Held && now >= p.releaseAt + 1 && !releasing.current.has(p.id)) {
         releasing.current.add(p.id);
         const incoming = p.to === me.address;
         api
@@ -305,7 +376,9 @@ function Wallet({
               kind: "ok",
               text: incoming
                 ? `${formatAmount(p.amount)} ${unit(p.token)} from ${nameOf(p.from)} has landed in your account.`
-                : `The window closed. ${formatAmount(p.amount)} ${unit(p.token)} has landed with ${nameOf(p.to)}.`,
+                : p.kind === Kind.Protected
+                  ? `Time's up on your purchase. ${formatAmount(p.amount)} ${unit(p.token)} has gone to ${nameOf(p.to)}.`
+                  : `The window closed. ${formatAmount(p.amount)} ${unit(p.token)} has landed with ${nameOf(p.to)}.`,
               hash: r.hash,
             });
             return refresh();
@@ -317,6 +390,29 @@ function Wallet({
       }
     }
   }, [now, heldOut, heldIn, me, refresh, nameOf]);
+
+  // Repeating payments: the test people send each one as it falls due.
+  // Anyone may run a due schedule; the contract only ever pays the agreed person.
+  const due = schedules.filter((x) => x.active && now >= x.nextAt + 1);
+  useEffect(() => {
+    if (me.kind !== "cast") return;
+    for (const x of due) {
+      const key = `${x.id}:${x.nextAt}`;
+      if (running.current.has(key)) continue;
+      running.current.add(key);
+      api
+        .runSchedule(me.signer, x.id)
+        .then((r) => {
+          setNotice({
+            kind: "ok",
+            text: `Repeating payment: ${formatAmount(x.amount)} ${unit(x.token)} to ${nameOf(x.to)} is in the air.${x.left > 1 ? ` ${x.left - 1} to go.` : " That was the last one."}`,
+            hash: r.hash,
+          });
+          return refresh();
+        })
+        .catch(() => running.current.delete(key));
+    }
+  }, [due, me, refresh, nameOf]);
 
   async function act(
     id: number,
@@ -346,13 +442,18 @@ function Wallet({
 
   const settled = useMemo(() => {
     const all = new Map<number, Payment>();
-    for (const p of [...out, ...inc]) if (p.status !== Status.Held) all.set(p.id, p);
+    for (const p of [...out, ...inc]) if (p.status !== Status.Held && p.status !== Status.Disputed) all.set(p.id, p);
     return [...all.values()].sort((a, b) => b.id - a.id);
   }, [out, inc]);
 
   const primary = (balances?.USDC ?? BigInt(0)) > BigInt(0) || holdsUsdc ? "USDC" : "XLM";
   const secondary = primary === "USDC" ? "XLM" : "USDC";
   const meAsPerson = cast?.find((p) => p.address === me.address);
+  const referee = me.kind === "cast" ? refereeFor(cast) : REFEREE;
+  const openAsked = asked.filter((r) => r.status === RequestStatus.Open);
+  const openAsking = asking.filter((r) => r.status === RequestStatus.Open);
+  const activeSchedules = schedules.filter((x) => x.active);
+  const needsYou = openAsked.length + disputes.length;
 
   return (
     <>
@@ -421,6 +522,92 @@ function Wallet({
             </p>
           ) : null}
 
+          {needsYou > 0 ? (
+            <section aria-labelledby="needs-title" className="board board--needs">
+              <h2 id="needs-title" className="board__title">
+                Needs you
+                <span className="board__count">{needsYou}</span>
+              </h2>
+              <ul className="asks">
+                {openAsked.map((r) => (
+                  <li key={`r${r.id}`} className="ask">
+                    <span className="avatar">{initials(nameOf(r.requester))}</span>
+                    <span className="ask__main">
+                      <span className="ask__who">
+                        <strong>{nameOf(r.requester)}</strong> asked you for
+                      </span>
+                      <span className="ask__amount money">
+                        {formatAmount(r.amount)}
+                        <small>{unit(r.token)}</small>
+                      </span>
+                      {r.memo ? <span className="activity__memo">“{r.memo}”</span> : null}
+                    </span>
+                    <span className="ask__actions">
+                      <button
+                        className="btn btn--small"
+                        disabled={working.has(REQ + r.id)}
+                        onClick={() =>
+                          act(
+                            REQ + r.id,
+                            () => api.payRequest(me.signer, r.id, 600),
+                            `Paid ${nameOf(r.requester)} ${formatAmount(r.amount)} ${unit(r.token)}. If they aren't trusted, you have 10 minutes to undo it.`,
+                          )
+                        }
+                      >
+                        {working.has(REQ + r.id) ? "Paying…" : "Pay"}
+                      </button>
+                      <button
+                        className="btn btn--small btn--ghost"
+                        disabled={working.has(REQ + r.id)}
+                        onClick={() =>
+                          act(REQ + r.id, () => api.declineRequest(me.signer, r.id), `Declined ${nameOf(r.requester)}'s request.`)
+                        }
+                      >
+                        Decline
+                      </button>
+                    </span>
+                  </li>
+                ))}
+                {disputes.map((p) => (
+                  <li key={`d${p.id}`} className="ask ask--dispute">
+                    <span className="avatar avatar--blue">{initials(nameOf(p.from))}</span>
+                    <span className="ask__main">
+                      <span className="ask__who">
+                        <strong>{nameOf(p.from)}</strong> says a purchase from <strong>{nameOf(p.to)}</strong> went wrong
+                      </span>
+                      <span className="ask__amount money">
+                        {formatAmount(p.amount)}
+                        <small>{unit(p.token)}</small>
+                      </span>
+                      {p.memo ? <span className="activity__memo">“{p.memo}”</span> : null}
+                      <span className="ask__hint">You&apos;re the referee. Hear both sides, then decide where the money goes.</span>
+                    </span>
+                    <span className="ask__actions">
+                      <button
+                        className="btn btn--small btn--ghost"
+                        disabled={working.has(p.id)}
+                        onClick={() =>
+                          act(p.id, () => api.settle(me.signer, p.id, false), `Refunded. The money went back to ${nameOf(p.from)}.`)
+                        }
+                      >
+                        Refund the buyer
+                      </button>
+                      <button
+                        className="btn btn--small btn--ghost"
+                        disabled={working.has(p.id)}
+                        onClick={() =>
+                          act(p.id, () => api.settle(me.signer, p.id, true), `Settled. The money went to ${nameOf(p.to)}.`)
+                        }
+                      >
+                        Pay the seller
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
           <section aria-labelledby="air-title" className="board">
             <h2 id="air-title" className="board__title">
               In the air
@@ -439,6 +626,8 @@ function Wallet({
                 {heldOut.map((p) => (
                   <HeldCard
                     key={p.id}
+                    protect={p.kind === Kind.Protected}
+                    disputed={p.status === Status.Disputed}
                     direction="out"
                     counterparty={nameOf(p.to)}
                     amount={p.amount}
@@ -447,9 +636,38 @@ function Wallet({
                     createdAt={p.createdAt}
                     releaseAt={p.releaseAt}
                     now={now}
-                    status={working.has(p.id) ? "Taking it back…" : undefined}
+                    status={working.has(p.id) ? (p.kind === Kind.Protected ? "Saving…" : "Taking it back…") : undefined}
                     action={
-                      now < p.releaseAt ? (
+                      p.status === Status.Disputed ? null : p.kind === Kind.Protected && now < p.releaseAt ? (
+                        <span className="held__pair">
+                          <button
+                            className="btn btn--small btn--blue"
+                            disabled={working.has(p.id)}
+                            onClick={() =>
+                              act(
+                                p.id,
+                                () => api.confirm(me.signer, p.id),
+                                `Done. ${formatAmount(p.amount)} ${unit(p.token)} has gone to ${nameOf(p.to)}.`,
+                              )
+                            }
+                          >
+                            I got it
+                          </button>
+                          <button
+                            className="btn btn--small btn--ghost"
+                            disabled={working.has(p.id)}
+                            onClick={() =>
+                              act(
+                                p.id,
+                                () => api.dispute(me.signer, p.id),
+                                `Reported. The money stays put until Undo Help decides.`,
+                              )
+                            }
+                          >
+                            Report a problem
+                          </button>
+                        </span>
+                      ) : now < p.releaseAt ? (
                         <button
                           className="btn btn--undo"
                           disabled={working.has(p.id)}
@@ -479,6 +697,8 @@ function Wallet({
                 {heldIn.map((p) => (
                   <HeldCard
                     key={p.id}
+                    protect={p.kind === Kind.Protected}
+                    disputed={p.status === Status.Disputed}
                     direction="in"
                     counterparty={nameOf(p.from)}
                     amount={p.amount}
@@ -489,7 +709,17 @@ function Wallet({
                     now={now}
                     status={working.has(p.id) ? "Sending it back…" : undefined}
                     action={
-                      now < p.releaseAt ? (
+                      p.kind === Kind.Protected && (now < p.releaseAt || p.status === Status.Disputed) ? (
+                        <button
+                          className="btn btn--small btn--ghost"
+                          disabled={working.has(p.id)}
+                          onClick={() =>
+                            act(p.id, () => api.sendBack(me.signer, p.id), `Refunded. ${nameOf(p.from)} has the money back.`)
+                          }
+                        >
+                          Refund
+                        </button>
+                      ) : now < p.releaseAt ? (
                         <button
                           className="btn btn--small btn--ghost"
                           disabled={working.has(p.id)}
@@ -519,6 +749,86 @@ function Wallet({
             )}
           </section>
 
+          {openAsking.length + activeSchedules.length > 0 ? (
+            <section aria-labelledby="waiting-title" className="board">
+              <h2 id="waiting-title" className="board__title">
+                Waiting and repeating
+              </h2>
+              <ul className="asks">
+                {activeSchedules.map((x) => {
+                  const isDue = now >= x.nextAt;
+                  const label = REPEATS.find((r) => r.seconds === x.every)?.label ?? `Every ${formatCountdown(x.every)}`;
+                  return (
+                    <li key={`s${x.id}`} className="ask ask--repeat">
+                      <span className="avatar">{initials(nameOf(x.to))}</span>
+                      <span className="ask__main">
+                        <span className="ask__who">
+                          {label} to <strong>{nameOf(x.to)}</strong>
+                        </span>
+                        <span className="ask__amount money">
+                          {formatAmount(x.amount)}
+                          <small>{unit(x.token)}</small>
+                        </span>
+                        <span className="ask__hint">
+                          {x.left} to go. {isDue ? "The next one is going now." : `Next in ${formatCountdown(x.nextAt - now)}.`}
+                          {x.memo ? ` “${x.memo}”` : ""}
+                        </span>
+                      </span>
+                      <span className="ask__actions">
+                        {me.kind === "wallet" && isDue ? (
+                          <button
+                            className="btn btn--small"
+                            disabled={working.has(SCH + x.id)}
+                            onClick={() =>
+                              act(SCH + x.id, () => api.runSchedule(me.signer, x.id), `Sent this one to ${nameOf(x.to)}.`)
+                            }
+                          >
+                            Send this one
+                          </button>
+                        ) : null}
+                        <button
+                          className="btn btn--small btn--ghost"
+                          disabled={working.has(SCH + x.id)}
+                          onClick={() =>
+                            act(SCH + x.id, () => api.stopSchedule(me.signer, x.id), `Stopped. No more payments to ${nameOf(x.to)}.`)
+                          }
+                        >
+                          Stop
+                        </button>
+                      </span>
+                    </li>
+                  );
+                })}
+                {openAsking.map((r) => (
+                  <li key={`q${r.id}`} className="ask">
+                    <span className="avatar">{initials(nameOf(r.payer))}</span>
+                    <span className="ask__main">
+                      <span className="ask__who">
+                        You asked <strong>{nameOf(r.payer)}</strong> for
+                      </span>
+                      <span className="ask__amount money">
+                        {formatAmount(r.amount)}
+                        <small>{unit(r.token)}</small>
+                      </span>
+                      <span className="ask__hint">
+                        Waiting for them.{r.memo ? ` “${r.memo}”` : ""}
+                      </span>
+                    </span>
+                    <span className="ask__actions">
+                      <button
+                        className="btn btn--small btn--ghost"
+                        disabled={working.has(REQ + r.id)}
+                        onClick={() => act(REQ + r.id, () => api.cancelRequest(me.signer, r.id), "Request cancelled.")}
+                      >
+                        Cancel
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
           <section aria-labelledby="activity-title" className="board">
             <h2 id="activity-title" className="board__title">
               Activity
@@ -537,31 +847,22 @@ function Wallet({
 
         <aside className="desk__side">
           <div className="panel">
-            <div className="panel__tabs" role="tablist" aria-label="Send money or get paid" onKeyDown={onTabKey}>
-              <button
-                type="button"
-                role="tab"
-                id="tab-send"
-                aria-selected={tab === "send"}
-                aria-controls="pane-send"
-                tabIndex={tab === "send" ? 0 : -1}
-                className="panel__tab"
-                onClick={() => setTab("send")}
-              >
-                Send money
-              </button>
-              <button
-                type="button"
-                role="tab"
-                id="tab-paid"
-                aria-selected={tab === "paid"}
-                aria-controls="pane-paid"
-                tabIndex={tab === "paid" ? 0 : -1}
-                className="panel__tab"
-                onClick={() => setTab("paid")}
-              >
-                Get paid
-              </button>
+            <div className="panel__tabs" role="tablist" aria-label="Send, request or get paid" onKeyDown={onTabKey}>
+              {TABS.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  id={`tab-${t.id}`}
+                  aria-selected={tab === t.id}
+                  aria-controls={`pane-${t.id}`}
+                  tabIndex={tab === t.id ? 0 : -1}
+                  className="panel__tab"
+                  onClick={() => setTab(t.id)}
+                >
+                  {t.label}
+                </button>
+              ))}
             </div>
             <div role="tabpanel" id="pane-send" aria-labelledby="tab-send" hidden={tab !== "send"}>
               <SendPanel
@@ -571,18 +872,26 @@ function Wallet({
                 contacts={contacts}
                 balances={balances}
                 prefill={prefill}
+                referee={referee === me.address ? "" : referee}
+                onStart={() => setNotice(null)}
                 nameOf={nameOf}
                 onSaveContact={(c) => {
                   setSaved(saveContact(me.address, c));
                   setNotice({ kind: "ok", text: `Saved ${c.name} to your contacts.` });
                 }}
                 onError={(text) => setNotice({ kind: "error", text })}
-                onSent={async (r) => {
+                onSent={async (r: Sent) => {
+                  const sum = `${formatAmount(r.amount)} ${r.token.code}`;
                   setNotice({
                     kind: "ok",
-                    text: r.instant
-                      ? `${formatAmount(r.amount)} ${r.token.code} sent to ${nameOf(r.to)}. It's already there.`
-                      : `${formatAmount(r.amount)} ${r.token.code} is in the air to ${nameOf(r.to)}. You can still take it back.`,
+                    text:
+                      r.kind === "now"
+                        ? `${sum} sent to ${nameOf(r.to)}. It's already there.`
+                        : r.kind === "protected"
+                          ? `${sum} is held for ${nameOf(r.to)}. Press "I got it" when your order arrives.`
+                          : r.kind === "schedule"
+                            ? `Set up: ${sum} to ${nameOf(r.to)}, ${r.count} times. The first one is going now.`
+                            : `${sum} is in the air to ${nameOf(r.to)}. You can still take it back.`,
                     hash: r.hash,
                   });
                   await refresh();
@@ -600,6 +909,21 @@ function Wallet({
                     hash,
                   })
                 }
+              />
+            </div>
+            <div role="tabpanel" id="pane-ask" aria-labelledby="tab-ask" hidden={tab !== "ask"}>
+              <RequestPanel
+                key={`ask-${me.address}`}
+                me={me.signer}
+                contacts={contacts}
+                balances={balances}
+                nameOf={nameOf}
+                onStart={() => setNotice(null)}
+                onDone={async (text, hash) => {
+                  setNotice({ kind: "ok", text, hash });
+                  await refresh();
+                }}
+                onError={(text) => setNotice({ kind: "error", text })}
               />
             </div>
             <div role="tabpanel" id="pane-paid" aria-labelledby="tab-paid" hidden={tab !== "paid"}>
@@ -641,7 +965,23 @@ function ActivityRow({
   let tag: string | null = null;
   switch (p.status) {
     case Status.Delivered:
-      what = p.instant ? (outgoing ? "Paid instantly, trusted" : "Arrived instantly") : outgoing ? "Delivered" : "Received";
+      what =
+        p.kind === Kind.Protected
+          ? outgoing
+            ? "Purchase paid"
+            : "Sale paid"
+          : p.instant
+            ? outgoing
+              ? "Paid instantly, trusted"
+              : "Arrived instantly"
+            : outgoing
+              ? "Delivered"
+              : "Received";
+      if (p.kind === Kind.Protected) tag = "Protected";
+      break;
+    case Status.Refunded:
+      what = outgoing ? "Undo Help refunded you" : "Undo Help refunded the buyer";
+      tag = "Refunded";
       break;
     case Status.Undone:
       what = outgoing ? "You took it back" : "They took it back";
@@ -652,8 +992,15 @@ function ActivityRow({
       tag = "Returned";
       break;
     case Status.Returned:
-      what = outgoing ? "They sent it back" : "You sent it back";
-      tag = "Sent back";
+      what =
+        p.kind === Kind.Protected
+          ? outgoing
+            ? "The seller refunded you"
+            : "You refunded the buyer"
+          : outgoing
+            ? "They sent it back"
+            : "You sent it back";
+      tag = p.kind === Kind.Protected ? "Refunded" : "Sent back";
       break;
     default:
       what = "";

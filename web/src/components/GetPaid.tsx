@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { api, type Signer } from "@/lib/api";
 import { IS_TESTNET, TOKENS } from "@/lib/config";
 import { paymentLink } from "@/lib/contacts";
 import { shortAddress } from "@/lib/format";
 import type { Balances } from "./SendPanel";
+import { CashOut } from "./CashOut";
 import { QrCode } from "./QrCode";
 
 const USDC = TOKENS.find((t) => t.code === "USDC")!;
@@ -32,7 +33,44 @@ export function GetPaid({
 }) {
   const [showQr, setShowQr] = useState(false);
   const [copied, setCopied] = useState<"address" | "link" | null>(null);
-  const [busy, setBusy] = useState<"fund" | "usdc" | null>(null);
+  const [busy, setBusy] = useState<"fund" | "usdc" | "name" | null>(null);
+  const [handle, setHandle] = useState<string | null | undefined>(undefined);
+  const [draft, setDraft] = useState("");
+  const [editing, setEditing] = useState(false);
+  const nameId = useId();
+
+  useEffect(() => {
+    let live = true;
+    api
+      .nameOf(me.address)
+      .then((h) => live && setHandle(h))
+      .catch(() => live && setHandle(null));
+    return () => {
+      live = false;
+    };
+  }, [me.address]);
+
+  const cleaned = draft.trim().replace(/^@/, "").toLowerCase();
+  const draftOk = /^[a-z0-9_]{3,20}$/.test(cleaned);
+
+  async function claim(e: React.FormEvent) {
+    e.preventDefault();
+    if (!draftOk) return;
+    setBusy("name");
+    try {
+      const taken = await api.resolveName(cleaned);
+      if (taken && taken !== me.address) throw new Error(`@${cleaned} is taken. Try another.`);
+      const r = await api.setName(me, cleaned);
+      setHandle(cleaned);
+      setEditing(false);
+      setDraft("");
+      onNotice({ kind: "ok", text: `You're @${cleaned}. People can now pay you by typing that.`, hash: r.hash });
+    } catch (err) {
+      onNotice({ kind: "error", text: (err as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  }
   const link = typeof window === "undefined" ? "" : paymentLink(me.address, name);
 
   const xlm = balances?.XLM ?? null;
@@ -81,6 +119,53 @@ export function GetPaid({
       <h2 id="getpaid-title" className="panel-title">
         Get paid
       </h2>
+      <div className="handle">
+        {handle && !editing ? (
+          <p className="handle__line">
+            <span className="handle__name">@{handle}</span>
+            <span className="quiet">People can pay you by typing this.</span>
+            <button type="button" className="link-button" onClick={() => setEditing(true)}>
+              Change
+            </button>
+          </p>
+        ) : handle === undefined ? (
+          <p className="quiet">Checking your username…</p>
+        ) : (
+          <form onSubmit={claim} className="handle__form">
+            <label htmlFor={nameId}>{handle ? "New username" : "Claim a username"}</label>
+            <p className="field__help">So people can pay @you instead of copying a long address.</p>
+            <div className="save-contact__row">
+              <span className="handle__at" aria-hidden="true">
+                @
+              </span>
+              <input
+                id={nameId}
+                className="input handle__input"
+                placeholder="yourname"
+                maxLength={21}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                spellCheck={false}
+                autoCapitalize="none"
+                autoComplete="off"
+                aria-invalid={draft !== "" && !draftOk}
+              />
+              <button className="btn btn--small" type="submit" disabled={!draftOk || busy !== null}>
+                {busy === "name" ? "Claiming…" : "Claim"}
+              </button>
+            </div>
+            <p className="field__help">
+              {draft !== "" && !draftOk ? "3 to 20 characters: lowercase letters, numbers and _." : " "}
+              {handle ? (
+                <button type="button" className="link-button" onClick={() => setEditing(false)}>
+                  Keep @{handle}
+                </button>
+              ) : null}
+            </p>
+          </form>
+        )}
+      </div>
+
       <p className="getpaid__lede">
         This is your Stellar address. Anyone can pay you with it, like an account number.
       </p>
@@ -114,6 +199,8 @@ export function GetPaid({
           </figcaption>
         </figure>
       ) : null}
+
+      {holdsUsdc ? <CashOut me={me} usdc={usdc} onChanged={onChanged} onNotice={onNotice} /> : null}
 
       {IS_TESTNET ? (
         <div className="getpaid__test">

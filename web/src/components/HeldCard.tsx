@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { formatAmount, formatCountdown, holdLabel } from "@/lib/format";
+import { formatAmount, formatCountdown, formatRing, holdLabel } from "@/lib/format";
 
 /**
  * A payment still in its undo window. The ring drains as the window runs
@@ -16,6 +16,8 @@ export function HeldCard({
   now,
   action,
   status,
+  protect = false,
+  disputed = false,
 }: {
   direction: "out" | "in";
   counterparty: ReactNode;
@@ -27,11 +29,15 @@ export function HeldCard({
   now: number;
   action?: ReactNode;
   status?: ReactNode;
+  /** A protected purchase: held until the buyer confirms, not for an undo window. */
+  protect?: boolean;
+  /** The buyer reported a problem; the clock no longer matters. */
+  disputed?: boolean;
 }) {
   const total = Math.max(1, releaseAt - createdAt);
   const left = Math.max(0, releaseAt - now);
-  const fraction = Math.min(1, left / total);
-  const landed = left <= 0;
+  const fraction = disputed ? 1 : Math.min(1, left / total);
+  const landed = left <= 0 && !disputed;
 
   // The ring: a circle whose stroke shrinks with the time left.
   const R = 34;
@@ -39,10 +45,14 @@ export function HeldCard({
 
   return (
     <article
-      className={`held${direction === "in" ? " held--in" : ""}`}
+      className={`held${direction === "in" ? " held--in" : ""}${protect ? " held--protect" : ""}${disputed ? " held--disputed" : ""}`}
       aria-label={`${direction === "out" ? "Payment you sent" : "Payment coming to you"}, ${formatAmount(amount)} ${unit}`}
     >
-      <div className="ring" role="timer" aria-label={landed ? "Landing now" : `${formatCountdown(left)} left`}>
+      <div
+        className="ring"
+        role="timer"
+        aria-label={disputed ? "Paused while the referee decides" : landed ? "Landing now" : `${formatCountdown(left)} left`}
+      >
         <svg width="100%" height="100%" viewBox="0 0 80 80" aria-hidden="true">
           <circle className="ring__track" cx="40" cy="40" r={R} fill="none" strokeWidth="6" />
           <circle
@@ -57,8 +67,8 @@ export function HeldCard({
             strokeDashoffset={C * (1 - fraction)}
           />
         </svg>
-        <span className="ring__time" aria-hidden="true">
-          {landed ? "0:00" : formatCountdown(left)}
+        <span className={`ring__time${left >= 3600 && !disputed ? " ring__time--long" : ""}`} aria-hidden="true">
+          {disputed ? "Paused" : landed ? "0:00" : formatRing(left)}
         </span>
       </div>
 
@@ -74,11 +84,19 @@ export function HeldCard({
         {memo ? <p className="held__memo">“{memo}”</p> : null}
         <p className="held__note">
           {status ??
-            (landed
-              ? "Landing now"
-              : direction === "out"
-                ? `${holdLabel(total)} to undo`
-                : `Arrives when the ${holdLabel(total)} window closes`)}
+            (disputed
+              ? direction === "out"
+                ? "You reported a problem. Undo Help will decide where it goes."
+                : "The buyer reported a problem. Undo Help will decide, or you can refund."
+              : landed
+                ? "Landing now"
+                : protect
+                  ? direction === "out"
+                    ? "Held until you say it arrived. Paid anyway when the time runs out."
+                    : "Yours when the buyer says it arrived, or when the time runs out."
+                  : direction === "out"
+                    ? `${holdLabel(total)} to undo`
+                    : `They have ${holdLabel(total)} to undo, then it's yours`)}
         </p>
       </div>
 

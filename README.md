@@ -18,7 +18,7 @@ The fix people actually understand is the one Gmail gave email: a few seconds, o
 
 1. **You send.** If you haven't marked the recipient as trusted, the money moves from your account into the Undo contract and waits there. The recipient can see it coming.
 2. **It stays in the air.** For the window you chose (1 minute to 7 days) only you can take it back with `undo`. The recipient can also refuse it with `send_back` ("this isn't mine").
-3. **It lands.** When the window closes, anyone can call `release`, but the money can only go to the recipient. The app does this automatically, and `web/scripts/keeper.mjs` does it for every payment.
+3. **It lands.** When the window closes, anyone can call `release`, but the money can only go to the recipient. The app does this automatically, and `web/scripts/keeper.mjs` does it for every payment, and sends repeating payments as they fall due.
 
 On top of that:
 
@@ -27,7 +27,16 @@ On top of that:
 - **Trusted contacts skip the wait.** `set_trusted(owner, contact)` makes payments from `owner` to `contact` land instantly. Trust is one-way and only the owner can set it.
 - **Undos become warnings.** The contract keeps a `Standing` for every account: how many distinct people have paid it, and how many distinct people took money back. Before you pay, the app shows it: *"2 of the 2 people who paid this account took their money back."* An account that honestly sends back money that wasn't meant for it builds a positive record (`returned`).
 
-Nobody, including us, can move held money anywhere except back to the sender or on to the recipient. There is no admin key.
+### Everything else a payments app needs, built the same way
+
+- **@usernames.** Claim `@adashoes` once (`set_name`) and people pay you by typing it instead of a 56-character address. Names live in the contract, so every app sees the same ones.
+- **Hold until it arrives (buyer protection).** For buying from a stranger online: `send_protected` holds the money for a deadline you choose (10 minutes to 30 days). The seller can see it's there but can't touch it. Press *I got it* and it's theirs (`confirm`). If nothing arrives, *Report a problem* before the deadline (`dispute`) and a referee you both rely on decides where it goes (`settle`). Say nothing and the seller is paid when the deadline passes. The seller can refund at any time (`send_back`). Refunds count against the seller's standing.
+- **Request money and split bills.** Ask someone for an amount (`request`); they see it under *Needs you* and pay it with the usual undo window (`pay_request`) or decline it. Splitting a bill sends one request per person for their share.
+- **Repeating payments.** Pocket money every week, rent every month: `schedule` sets a token allowance for exactly the total, and each instalment becomes an ordinary held payment you can still undo, sent by anyone who calls `run_schedule` when it's due (the app and the keeper do). `stop_schedule` withdraws the allowance.
+- **Pay in one currency, they get another.** Short on USDC but holding XLM? The app buys exactly the missing USDC on Stellar's built-in exchange (`path_payment_strict_receive`) and then sends, so the recipient still gets dollars.
+- **Cash out to a bank.** In *Get paid*, cash USDC out through a Stellar anchor using the standard protocols: SEP-10 to sign in with your account, SEP-24 for the anchor's own form (your bank details go to the anchor, never to Undo), then a payment to the anchor with the memo it asks for. On testnet this is Stellar's reference test anchor, which goes through every real step and pays a pretend bank.
+
+Nobody, including us, can move held money anywhere except back to the sender or on to the recipient (or, for a disputed purchase, where the referee the buyer chose decides between those two). There is no admin key.
 
 ## What's on testnet
 
@@ -59,14 +68,24 @@ Real transactions from a run of the demo on testnet:
 
 ## Try it
 
-Run the app (see How to run) and press **Try it with test accounts**. It creates four people on testnet, funds them from Friendbot and gives one of them a history:
+Run the app (see How to run) and press **Create the test people**. It creates five people on testnet, funds them from Friendbot, gives each a username and gives one of them a history:
 
-- **Tunde**: you.
-- **Mum**: Tunde trusts her, so payments to her land instantly.
-- **Ada**: sells shoes online; Tunde has never paid her.
-- **Quick Deals NG**: Mum and Ada have both paid it and taken the money back.
+- **Tunde** (`@tunde`): you.
+- **Mum** (`@mum`): Tunde trusts her, so payments to her land instantly.
+- **Ada** (`@adashoes`): sells shoes online; Tunde has never paid her.
+- **Quick Deals NG** (`@quickdeals`): Mum and Ada have both paid it and taken the money back.
+- **Undo Help** (`@undohelp`): the referee for protected purchases.
 
-Pay Quick Deals NG and read the warning, then press Undo. Pay Mum and it lands at once. Pay Ada with the 1-minute window and watch it land. Tap Ada at the top to see a payment arriving, and send one back. You can also connect a Freighter wallet on testnet instead.
+Things to try:
+
+- Pay Quick Deals NG and read the warning, then press Undo. Pay Mum and it lands at once.
+- Pay `@adashoes` for some sneakers with **Until it arrives**. Tap Ada at the top to see it waiting for her. Back as Tunde, press **Report a problem**, then switch to Undo Help and decide.
+- **Request** tab: split a dinner bill with Mum and Ada, then switch to Mum and pay it.
+- Send Mum 5 USDC **every minute**, 3 times, and watch the instalments go out.
+- As Undo Help (who has no USDC), pay Ada in USDC: the app swaps XLM for it first.
+- **Get paid** tab: claim a username, or cash out to the test bank.
+
+You can also connect a Freighter wallet on testnet instead.
 
 ## How to run
 
@@ -96,7 +115,7 @@ To work on the interface with no network at all, `npm run preview` runs the app 
 
 ## Contract
 
-`contracts/undo/src/lib.rs`, Soroban SDK 30. Any Stellar Asset Contract token works; the app uses XLM so anyone can try it with Friendbot funds, and USDC or EURC work the same way.
+`contracts/undo/src/`, Soroban SDK 30: `lib.rs` (payments, trust, standing), `purchase.rs`, `names.rs`, `requests.rs`, `schedules.rs`, and 21 tests in `test.rs`. Any Stellar Asset Contract token works; the app uses XLM so anyone can try it with Friendbot funds, and USDC or EURC work the same way.
 
 | Function | Who | What it does |
 |---|---|---|
@@ -108,12 +127,21 @@ To work on the interface with no network at all, `npm run preview` runs the app 
 | `payment(id)`, `outgoing(addr)`, `incoming(addr)` | read | Payment details and the last 50 payments per account |
 | `standing(addr)`, `history_with(from, to)`, `is_trusted(owner, contact)` | read | What the app needs for the recipient check |
 | `count()`, `limits()` | read | Total payments, and the allowed hold range |
+| `send_protected(from, to, token, amount, deadline, referee, memo) -> id` | buyer | Holds a purchase until the buyer confirms, the deadline passes, or the referee decides |
+| `confirm(id)`, `dispute(id)` | buyer | Pay the seller now, or freeze the payment for the referee |
+| `settle(id, to_seller)` | referee | Decides a disputed purchase |
+| `set_name(owner, name)`, `resolve(name)`, `name_of(addr)` | owner, read | Usernames: 3 to 20 of a–z, 0–9 and _ |
+| `request(requester, payer, token, amount, memo) -> id` | requester | Asks for money |
+| `pay_request(id, hold)`, `decline_request(id)`, `cancel_request(id)` | payer, requester | Answers a request; paying makes an ordinary Undo payment |
+| `schedule(from, to, token, amount, every, count, hold, memo) -> id` | payer | Sets up repeating payments, with an allowance for exactly the total |
+| `run_schedule(id)`, `stop_schedule(id)` | anyone, payer | Sends the instalment that's due; stops and withdraws the allowance |
+| `refereeing(addr)`, `requests_for(addr)`, `requests_by(addr)`, `schedules_by(addr)`, `schedule_info(id)` | read | What the app lists |
 
 Every state change emits an event (`held`, `instant`, `undone`, `delivered`, `returned`, `bounced`, `trust`) so indexers and wallets can follow along.
 
 ## Design notes
 
-- Night: black, white and two colours that mean something. Coral is money you can still take back (the countdown ring, the Undo button, warnings about accounts people pull money back from); blue is trust (trusted contacts, the chosen undo window).
+- Night: black, white and two colours that mean something. Coral is money you can still take back (the countdown ring, the Undo button, warnings about accounts people pull money back from); blue is trust and protection (trusted contacts, the chosen undo window, a purchase held until it arrives, the referee's view).
 - Every held payment has a ring around its countdown that drains as the window runs out. Set in Funnel Display and Funnel Sans.
 - Countdowns follow the ledger's close time, not the laptop clock.
 - Test accounts release their own payments when the window closes; wallet users get a button instead, so their wallet is never asked to sign something they didn't start.
@@ -123,6 +151,8 @@ Every state change emits an event (`held`, `instant`, `undone`, `delivered`, `re
 - **Standing can be gamed by someone willing to pay fees**, by sending and undoing from many fresh accounts to smear an account. A production version would weight undos by amount and by the sender's own age and history. It is a warning, not a verdict.
 - An undo window protects the sender, so the recipient waits. That's the trade, and why trusted contacts exist.
 - Contacts live in the browser you saved them in. Moving them between devices is future work.
+- **The referee is trusted** for the purchases that name them. They can only choose between buyer and seller, never take the money, but a production version would offer referees with a public track record, or a panel.
+- Cash-out uses Stellar's test anchor on testnet. On mainnet you'd point it at a licensed anchor for the country (for example MoneyGram Access, or a local partner), each with its own fees, limits and identity checks.
 - This is a testnet prototype and hasn't been audited.
 
 ## License

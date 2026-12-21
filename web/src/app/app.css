@@ -890,3 +890,327 @@
     font-size: var(--t-m);
   }
 }
+
+/* ------------------------------------------------------------ hold modes */
+
+.modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.375rem;
+}
+
+.mode {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: var(--r-s);
+  background: #0a0a0a;
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  cursor: pointer;
+}
+
+.mode input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.mode:has(input:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.mode__title {
+  font-size: var(--t-s);
+  font-weight: 700;
+}
+
+.mode__text {
+  font-size: var(--t-xs);
+  line-height: 1.35;
+  color: var(--text-3);
+}
+
+.mode--on {
+  box-shadow: inset 0 0 0 1.5px var(--text);
+}
+
+.mode--on .mode__text {
+  color: var(--text-2);
+}
+
+.mode--protect.mode--on {
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+  background: var(--blue-wash);
+}
+
+.mode--off {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.mode--off input {
+  cursor: not-allowed;
+}
+
+.modes--slim .mode {
+  place-items: center;
+  padding: 0.625rem;
+}
+
+.holds__row--wrap {
+  grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr));
+}
+
+.hold--blue.hold--on {
+  background: var(--blue);
+}
+
+.times {
+  display: grid;
+  grid-template-columns: auto 5.5rem;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+  margin-top: 0.75rem;
+  font-size: var(--t-s);
+  font-weight: 600;
+}
+
+.times .field__help {
+  grid-column: 1 / -1;
+}
+
+.times__input {
+  min-height: 2.5rem;
+  text-align: center;
+  font-family: var(--display);
+  font-size: var(--t-l);
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.625rem;
+  font-size: var(--t-s);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.check-row input {
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: var(--text);
+}
+
+.send__fine {
+  margin-top: -0.25rem;
+  text-align: center;
+}
+
+/* ------------------------------------------------- protected purchases */
+
+.held--protect .ring__fill {
+  stroke: var(--blue);
+}
+
+.held--disputed .ring__fill {
+  stroke: var(--line-strong);
+}
+
+.held--disputed .ring__time {
+  font-family: var(--sans);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.held__pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  justify-content: flex-end;
+}
+
+.btn--blue {
+  background: var(--blue);
+  color: #000;
+}
+
+.btn--blue:hover {
+  background: #9bb4ff;
+}
+
+/* ------------------------------------------------ requests and repeats */
+
+.asks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.ask {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 1rem;
+  align-items: center;
+  padding: 1rem 1.125rem;
+  border-radius: var(--r-m);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.board--needs .ask {
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+}
+
+.ask--dispute {
+  box-shadow: inset 0 0 0 1.5px var(--blue) !important;
+}
+
+.ask__main {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.ask__who {
+  font-size: var(--t-s);
+  color: var(--text-2);
+}
+
+.ask__who strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.ask__amount {
+  font-size: var(--t-xl);
+  line-height: 1.15;
+}
+
+.ask__hint {
+  font-size: var(--t-xs);
+  color: var(--text-3);
+}
+
+.ask .activity__memo {
+  margin: 0;
+  font-size: var(--t-xs);
+}
+
+.ask__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  justify-content: flex-end;
+}
+
+.avatar--blue {
+  background: var(--blue);
+  color: #000;
+}
+
+@media (max-width: 560px) {
+  .ask {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .ask__actions {
+    grid-column: 1 / -1;
+    justify-content: stretch;
+  }
+
+  .ask__actions .btn {
+    flex: 1;
+  }
+}
+
+/* -------------------------------------------------------------- username */
+
+.handle {
+  padding-bottom: 1.25rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.handle__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  font-size: var(--t-s);
+}
+
+.handle__name {
+  font-family: var(--display);
+  font-size: var(--t-xl);
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.handle__form {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.handle__form > label {
+  font-weight: 700;
+  font-size: var(--t-s);
+}
+
+.handle__at {
+  display: grid;
+  place-items: center;
+  font-family: var(--display);
+  font-size: var(--t-l);
+  color: var(--text-2);
+}
+
+.ring__time--long {
+  font-size: var(--t-xs);
+  letter-spacing: -0.01em;
+}
+
+/* --------------------------------------------------------------- cash out */
+
+.cashout {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+  font-size: var(--t-s);
+}
+
+.cashout__title {
+  color: var(--text);
+  font-size: var(--t-m);
+}
+
+.cashout__live {
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.875rem 1rem;
+  border-radius: var(--r-s);
+  background: #0a0a0a;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.cashout__status {
+  font-weight: 650;
+}
+
+.cashout__status--done {
+  color: var(--blue);
+}
+
+.cashout a {
+  color: var(--text);
+  text-underline-offset: 3px;
+}

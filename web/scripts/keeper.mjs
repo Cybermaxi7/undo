@@ -1,8 +1,9 @@
-// Releases payments whose undo window has closed, for everyone.
+// Releases payments whose undo window (or purchase deadline) has passed, and
+// sends repeating payments as they fall due, for everyone.
 //
-// The contract lets anyone call `release`, and the money can only go to the
-// recipient, so a keeper needs no special rights: just a funded account to
-// pay fees. Run it next to the app:  npm run keeper
+// The contract lets anyone call `release` and `run_schedule`, and the money
+// can only go where its owner said, so a keeper needs no special rights:
+// just a funded account to pay fees. Run it next to the app:  npm run keeper
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import {
   Account, BASE_FEE, Contract, Keypair, Networks, TransactionBuilder, nativeToScVal, rpc, scValToNative,
@@ -50,10 +51,10 @@ async function read(method, ...args) {
   return scValToNative(sim.result.retval);
 }
 
-async function release(id) {
+async function call(method, id) {
   const account = await server.getAccount(keeper.publicKey());
   const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
-    .addOperation(contract.call("release", nativeToScVal(BigInt(id), { type: "u64" }))).setTimeout(60).build();
+    .addOperation(contract.call(method, nativeToScVal(BigInt(id), { type: "u64" }))).setTimeout(60).build();
   const prepared = await server.prepareTransaction(tx);
   prepared.sign(keeper);
   const sent = await server.sendTransaction(prepared);
@@ -68,7 +69,7 @@ async function tick() {
     const p = await read("payment", nativeToScVal(BigInt(id), { type: "u64" }));
     if (Number(p.status) === 0 && now >= Number(p.release_at)) {
       try {
-        const r = await release(id);
+        const r = await call("release", id);
         console.log(`${new Date().toISOString()} released #${id} ${r.ok ? "" : "(failed) "}${r.hash}`);
       } catch (e) {
         // Usually someone else released it a moment earlier.
@@ -78,8 +79,33 @@ async function tick() {
   }
 }
 
+// Schedules have no counter to read, so walk the ids until one is missing.
+let schedules = 0;
+async function runSchedules() {
+  for (;;) {
+    try {
+      await read("schedule_info", nativeToScVal(BigInt(schedules + 1), { type: "u64" }));
+      schedules++;
+    } catch {
+      break;
+    }
+  }
+  const now = Number((await server.getLatestLedger()).closeTime);
+  for (let id = 1; id <= schedules; id++) {
+    const s = await read("schedule_info", nativeToScVal(BigInt(id), { type: "u64" }));
+    if (!s.active || now < Number(s.next_at)) continue;
+    try {
+      const r = await call("run_schedule", id);
+      console.log(`${new Date().toISOString()} ran schedule #${id} ${r.ok ? "" : "(failed) "}${r.hash}`);
+    } catch (e) {
+      console.log(`schedule #${id} skipped: ${e.message}`);
+    }
+  }
+}
+
 console.log(`Keeper ${keeper.publicKey()} watching ${CONTRACT_ID}`);
 for (;;) {
   try { await tick(); } catch (e) { console.error(e.message); }
+  try { await runSchedules(); } catch (e) { console.error(e.message); }
   await new Promise((r) => setTimeout(r, EVERY_MS));
 }

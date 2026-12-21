@@ -1,10 +1,22 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import { tokenByContract, type Token } from "./config";
 import * as chain from "./stellar";
-import { Status, type Payment, type Signer, type Standing } from "./stellar";
+import {
+  Kind,
+  RequestStatus,
+  Status,
+  type MoneyRequest,
+  type Payment,
+  type Schedule,
+  type Signer,
+  type Standing,
+} from "./stellar";
 
-export { Status };
-export type { Payment, Signer, Standing };
+export { Kind, RequestStatus, Status };
+export type { MoneyRequest, Payment, Schedule, Signer, Standing };
+
+type Done = Promise<{ hash: string }>;
+type Made = Promise<{ hash: string; id: number }>;
 
 export interface Api {
   outgoing(owner: string): Promise<Payment[]>;
@@ -31,6 +43,60 @@ export interface Api {
   setTrusted(signer: Signer, contact: string, trusted: boolean): Promise<{ hash: string }>;
   enableToken(signer: Signer, token: Token): Promise<{ hash: string }>;
   swapXlmFor(signer: Signer, token: Token, xlm: string): Promise<{ hash: string }>;
+
+  // Protected purchases
+  sendProtected(
+    signer: Signer,
+    token: Token,
+    to: string,
+    amount: bigint,
+    deadline: number,
+    referee: string,
+    memo: string,
+  ): Made;
+  confirm(signer: Signer, id: number): Done;
+  dispute(signer: Signer, id: number): Done;
+  settle(signer: Signer, id: number, toSeller: boolean): Done;
+  refereeing(referee: string): Promise<Payment[]>;
+
+  // Usernames
+  setName(signer: Signer, name: string): Done;
+  resolveName(name: string): Promise<string | null>;
+  nameOf(account: string): Promise<string | null>;
+
+  // Requests
+  request(signer: Signer, token: Token, payer: string, amount: bigint, memo: string): Made;
+  payRequest(signer: Signer, id: number, hold: number): Made;
+  declineRequest(signer: Signer, id: number): Done;
+  cancelRequest(signer: Signer, id: number): Done;
+  requestsFor(payer: string): Promise<MoneyRequest[]>;
+  requestsBy(requester: string): Promise<MoneyRequest[]>;
+
+  // Schedules
+  schedule(
+    signer: Signer,
+    token: Token,
+    to: string,
+    amount: bigint,
+    every: number,
+    count: number,
+    hold: number,
+    memo: string,
+  ): Made;
+  runSchedule(signer: Signer, id: number): Done;
+  stopSchedule(signer: Signer, id: number): Done;
+  schedulesBy(from: string): Promise<Schedule[]>;
+
+  // Paying in another currency
+  quoteXlmFor(token: Token, amount: bigint): Promise<bigint | null>;
+  buyExact(signer: Signer, token: Token, amount: bigint, maxXlm: bigint): Done;
+  payAnchor(
+    signer: Signer,
+    token: Token,
+    to: string,
+    amount: string,
+    memo: { type: "text" | "id" | "hash"; value: string } | null,
+  ): Done;
 }
 
 const live: Api = {
@@ -51,6 +117,27 @@ const live: Api = {
   setTrusted: chain.setTrusted,
   enableToken: chain.enableToken,
   swapXlmFor: chain.swapXlmFor,
+  sendProtected: chain.sendProtected,
+  confirm: chain.confirm,
+  dispute: chain.dispute,
+  settle: chain.settle,
+  refereeing: chain.refereeing,
+  setName: chain.setName,
+  resolveName: chain.resolveName,
+  nameOf: chain.nameOf,
+  request: chain.request,
+  payRequest: chain.payRequest,
+  declineRequest: chain.declineRequest,
+  cancelRequest: chain.cancelRequest,
+  requestsFor: chain.requestsFor,
+  requestsBy: chain.requestsBy,
+  schedule: chain.schedule,
+  runSchedule: chain.runSchedule,
+  stopSchedule: chain.stopSchedule,
+  schedulesBy: chain.schedulesBy,
+  quoteXlmFor: chain.quoteXlmFor,
+  buyExact: chain.buyExact,
+  payAnchor: chain.payAnchor,
 };
 
 /**
@@ -66,7 +153,10 @@ function preview(): Api {
   const trusted = new Set<string>();
   const pairs = new Map<string, { sent: number; undone: number }>();
   const standings = new Map<string, Standing>();
-  const blank = (): Standing => ({ senders: 0, undoers: 0, delivered: 0, undone: 0, returned: 0 });
+  const blank = (): Standing => ({ senders: 0, undoers: 0, delivered: 0, undone: 0, returned: 0, refunded: 0 });
+  const names = new Map<string, string>();
+  const requests: MoneyRequest[] = [];
+  const schedules: Schedule[] = [];
   const st = (a: string) => standings.get(a) ?? (standings.set(a, blank()), standings.get(a)!);
   const now = () => Math.floor(Date.now() / 1000);
   const hash = () => Keypair.random().publicKey().slice(1, 65).toLowerCase().padEnd(64, "0");
@@ -139,6 +229,7 @@ function preview(): Api {
         status: instant ? Status.Delivered : Status.Held,
         instant,
         settledAt: instant ? now0 : 0,
+        kind: Kind.Timed,
       };
       payments.push(p);
       const key = `${s.address}>${to}`;
@@ -153,6 +244,7 @@ function preview(): Api {
       await wait();
       const p = get(id);
       if (p.status !== Status.Held) throw new chain.TxError("That payment has already been settled.");
+      if (p.kind === Kind.Protected) throw new chain.TxError("Protected purchases can't be undone. Confirm it, or report a problem.");
       if (now() >= p.releaseAt) throw new chain.TxError("The undo window has closed. The money is on its way to the recipient.");
       move(tokenCode(p.token), ESCROW, p.from, p.amount);
       p.status = Status.Undone;
@@ -183,7 +275,7 @@ function preview(): Api {
     async sendBack(_s, id) {
       await wait();
       const p = get(id);
-      if (p.status !== Status.Held) throw new chain.TxError("That payment has already been settled.");
+      if (p.status !== Status.Held && p.status !== Status.Disputed) throw new chain.TxError("That payment has already been settled.");
       move(tokenCode(p.token), ESCROW, p.from, p.amount);
       p.status = Status.Returned;
       p.settledAt = now();
@@ -209,6 +301,176 @@ function preview(): Api {
       const get = (spend * BigInt(12)) / BigInt(100);
       move("XLM", s.address, "MARKET", spend);
       balances.set(k(code(t), s.address), bal(code(t), s.address) + get);
+      return { hash: hash() };
+    },
+    async sendProtected(s, t, to, amount, deadline, referee, memo) {
+      await wait();
+      if (referee === s.address || referee === to)
+        throw new chain.TxError("The referee has to be someone other than the buyer and the seller.");
+      move(code(t), s.address, ESCROW, amount);
+      const t0 = now();
+      const p: Payment = {
+        id: payments.length + 1,
+        from: s.address,
+        to,
+        token: t.contract,
+        amount,
+        memo,
+        createdAt: t0,
+        releaseAt: t0 + deadline,
+        status: Status.Held,
+        instant: false,
+        settledAt: 0,
+        kind: Kind.Protected,
+        referee,
+      };
+      payments.push(p);
+      const key = `${s.address}>${to}`;
+      const pair = pairs.get(key) ?? { sent: 0, undone: 0 };
+      if (pair.sent === 0) st(to).senders++;
+      pair.sent++;
+      pairs.set(key, pair);
+      return { hash: hash(), id: p.id };
+    },
+    async confirm(_s, id) {
+      await wait();
+      const p = get(id);
+      if (p.status !== Status.Held) throw new chain.TxError("That payment has already been settled.");
+      move(tokenCode(p.token), ESCROW, p.to, p.amount);
+      p.status = Status.Delivered;
+      p.settledAt = now();
+      st(p.to).delivered++;
+      return { hash: hash() };
+    },
+    async dispute(_s, id) {
+      await wait();
+      const p = get(id);
+      if (p.status !== Status.Held) throw new chain.TxError("That payment has already been settled.");
+      p.status = Status.Disputed;
+      return { hash: hash() };
+    },
+    async settle(_s, id, toSeller) {
+      await wait();
+      const p = get(id);
+      if (p.status !== Status.Disputed) throw new chain.TxError("That purchase isn't disputed.");
+      move(tokenCode(p.token), ESCROW, toSeller ? p.to : p.from, p.amount);
+      p.status = toSeller ? Status.Delivered : Status.Refunded;
+      p.settledAt = now();
+      if (!toSeller) st(p.to).refunded++;
+      return { hash: hash() };
+    },
+    async refereeing(r) {
+      return payments.filter((p) => p.referee === r).slice().reverse().map((p) => ({ ...p }));
+    },
+    async setName(s, name) {
+      await wait();
+      if (!/^[a-z0-9_]{3,20}$/.test(name))
+        throw new chain.TxError("Usernames are 3 to 20 characters: lowercase letters, numbers and _.");
+      for (const [a, n] of names) if (n === name && a !== s.address) throw new chain.TxError("That username is taken. Try another.");
+      names.set(s.address, name);
+      return { hash: hash() };
+    },
+    async resolveName(name) {
+      for (const [a, n] of names) if (n === name) return a;
+      return null;
+    },
+    async nameOf(a) {
+      return names.get(a) ?? null;
+    },
+    async request(s, t, payer, amount, memo) {
+      await wait();
+      const r: MoneyRequest = {
+        id: requests.length + 1,
+        requester: s.address,
+        payer,
+        token: t.contract,
+        amount,
+        memo,
+        createdAt: now(),
+        status: RequestStatus.Open,
+        payment: 0,
+      };
+      requests.push(r);
+      return { hash: hash(), id: r.id };
+    },
+    async payRequest(s, id, hold) {
+      const r = requests.find((x) => x.id === id)!;
+      if (r.status !== RequestStatus.Open) throw new chain.TxError("That request has already been paid, declined or cancelled.");
+      const t = { code: tokenCode(r.token), contract: r.token } as Token;
+      const res = await this.send(s, t, r.requester, r.amount, hold, r.memo);
+      r.status = RequestStatus.Paid;
+      r.payment = res.id;
+      return res;
+    },
+    async declineRequest(_s, id) {
+      await wait();
+      requests.find((x) => x.id === id)!.status = RequestStatus.Declined;
+      return { hash: hash() };
+    },
+    async cancelRequest(_s, id) {
+      await wait();
+      requests.find((x) => x.id === id)!.status = RequestStatus.Cancelled;
+      return { hash: hash() };
+    },
+    async requestsFor(payer) {
+      return requests.filter((r) => r.payer === payer).slice().reverse().map((r) => ({ ...r }));
+    },
+    async requestsBy(req) {
+      return requests.filter((r) => r.requester === req).slice().reverse().map((r) => ({ ...r }));
+    },
+    async schedule(s, t, to, amount, every, count, hold, memo) {
+      await wait();
+      const sc: Schedule = {
+        id: schedules.length + 1,
+        from: s.address,
+        to,
+        token: t.contract,
+        amount,
+        memo,
+        every,
+        hold,
+        nextAt: now(),
+        left: count,
+        active: true,
+        payments: [],
+      };
+      schedules.push(sc);
+      return { hash: hash(), id: sc.id };
+    },
+    async runSchedule(s, id) {
+      const sc = schedules.find((x) => x.id === id)!;
+      if (!sc.active) throw new chain.TxError("This schedule has finished or been stopped.");
+      if (now() < sc.nextAt) throw new chain.TxError("The next payment in this schedule isn't due yet.");
+      const t = { code: tokenCode(sc.token), contract: sc.token } as Token;
+      const from = { address: sc.from, sign: s.sign };
+      const res = await this.send(from, t, sc.to, sc.amount, sc.hold, sc.memo);
+      sc.payments.unshift(res.id);
+      sc.left--;
+      sc.nextAt += sc.every;
+      if (sc.left === 0) sc.active = false;
+      return { hash: res.hash };
+    },
+    async stopSchedule(_s, id) {
+      await wait();
+      schedules.find((x) => x.id === id)!.active = false;
+      return { hash: hash() };
+    },
+    async schedulesBy(from) {
+      return schedules.filter((x) => x.from === from).slice().reverse().map((x) => ({ ...x, payments: [...x.payments] }));
+    },
+    async quoteXlmFor(_t, amount) {
+      // Roughly the testnet rate: 1 USDC costs about 8.3 XLM.
+      return (amount * BigInt(83)) / BigInt(10);
+    },
+    async buyExact(s, t, amount, maxXlm) {
+      await wait();
+      move("XLM", s.address, "MARKET", (amount * BigInt(83)) / BigInt(10) > maxXlm ? maxXlm : (amount * BigInt(83)) / BigInt(10));
+      balances.set(k(code(t), s.address), bal(code(t), s.address) + amount);
+      return { hash: hash() };
+    },
+    async payAnchor(s, t, _to, amount) {
+      await wait();
+      move(code(t), s.address, "ANCHOR", BigInt(Math.round(Number(amount) * 1e7)));
       return { hash: hash() };
     },
   };
