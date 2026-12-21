@@ -58,7 +58,7 @@ Pay Quick Deals and watch the warning, pay Ada with a one-minute window and pres
 
 ## How to run
 
-You need Rust, Node 20+ and the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) (`brew install stellar-cli` or `cargo install --locked stellar-cli`).
+You need Rust, Node 20+ and the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) version 30 or newer (`brew install stellar-cli` or `cargo install --locked stellar-cli`).
 
 ```bash
 # 1. Test, build and deploy the contract to testnet.

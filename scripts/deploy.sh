@@ -9,8 +9,16 @@ DEPLOYER=undo-deployer
 
 if ! command -v stellar >/dev/null 2>&1; then
   echo "Stellar CLI not found. Install it with one of:"
-  echo "  brew install stellar-cli"
+  echo "  brew install stellar-cli   (version 30 or newer)"
   echo "  cargo install --locked stellar-cli"
+  exit 1
+fi
+
+CLI_MAJOR=$(stellar --version | head -1 | sed -E 's/^stellar ([0-9]+).*/\1/')
+if [ "${CLI_MAJOR:-0}" -lt 30 ]; then
+  echo "This contract uses soroban-sdk 30, which needs Stellar CLI 30 or newer."
+  echo "You have: $(stellar --version | head -1)"
+  echo "Upgrade with:  brew upgrade stellar-cli   (or: cargo install --locked stellar-cli)"
   exit 1
 fi
 
