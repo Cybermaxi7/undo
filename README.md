@@ -31,9 +31,9 @@ Nobody, including us, can move held money anywhere except back to the sender or 
 
 | | |
 |---|---|
-| Contract | `DEPLOYED_CONTRACT_ID` ([explorer](https://stellar.expert/explorer/testnet/contract/DEPLOYED_CONTRACT_ID)) |
-| Wasm hash | `DEPLOYED_WASM_HASH` |
-| Deploy transaction | `DEPLOY_TX` |
+| Contract | `CCJMGDNCNYFC44SF2F6EOLEEJCJRASQRA24ELVPNROPLFFZW3I6VRI7R` ([explorer](https://stellar.expert/explorer/testnet/contract/CCJMGDNCNYFC44SF2F6EOLEEJCJRASQRA24ELVPNROPLFFZW3I6VRI7R)) |
+| Wasm hash | `5fdc717619d4b9314dc32a7b27e7ea73ecbcb8a422fc15d53a9a96b92c78be60` ([upload tx](https://stellar.expert/explorer/testnet/tx/0f136332f3f1674a353bddffbf8614091cb90aa40dbe07b2632b7c0b2b12a358)) |
+| Deploy transaction | [`87bd2284…db0e1e3`](https://stellar.expert/explorer/testnet/tx/87bd228419c236071afb22c49c9bd77123d8b76d33ce978b0be7c2819db0e1e3) |
 
 Example transactions from the demo:
 
