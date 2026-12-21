@@ -600,3 +600,20 @@ fn stopped_schedule_withdraws_its_allowance() {
         Err(Ok(Error::BadSchedule))
     );
 }
+
+#[test]
+fn allowance_expiry_is_stable_across_nearby_ledgers() {
+    let t = setup();
+    // Two ledgers apart, inside the same step: the same expiry, so a signed
+    // approve still matches when the transaction lands.
+    t.env.ledger().with_mut(|l| l.sequence_number = 100_000);
+    let a = t.env.as_contract(&t.undo.address, || {
+        crate::schedules::allowance_expiry(&t.env, 60, 3)
+    });
+    t.env.ledger().with_mut(|l| l.sequence_number = 100_002);
+    let b = t.env.as_contract(&t.undo.address, || {
+        crate::schedules::allowance_expiry(&t.env, 60, 3)
+    });
+    assert_eq!(a, b);
+    assert!(a > 100_002 + 17_280 - 4096);
+}

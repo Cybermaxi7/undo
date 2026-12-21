@@ -42,12 +42,28 @@ Nobody, including us, can move held money anywhere except back to the sender or 
 
 | | |
 |---|---|
-| Contract | `CBZQHKH36WNII7BO5N36NVYXH53T3YILSMRZOUHVBR2ZABYCMOAMBLGU` ([explorer](https://stellar.expert/explorer/testnet/contract/CBZQHKH36WNII7BO5N36NVYXH53T3YILSMRZOUHVBR2ZABYCMOAMBLGU)) |
-| Wasm hash | `4bbf759fd9ce8d87084644cad757ed4b68e110c9fdd4a05c05f99283f613b817` ([upload tx](https://stellar.expert/explorer/testnet/tx/2f623bdb0d47b446bbbd436fef1d8f35a5e838a349513c1ed955f2a91cd13752)) |
-| Deploy transaction | [`7a9a903a…e16a5b`](https://stellar.expert/explorer/testnet/tx/7a9a903a0d82cd376b06ee6d96296aa12fe846a698057820b38cb07881e16a5b) |
+| Contract | `CB5J66PUCL5QK2MWFXFQEM53JR2RODKQPNKFS5XMQQE7TEJU2BHFN4LO` ([explorer](https://stellar.expert/explorer/testnet/contract/CB5J66PUCL5QK2MWFXFQEM53JR2RODKQPNKFS5XMQQE7TEJU2BHFN4LO)) |
+| Wasm hash | `2a1edd1e7db76e0f30e44e87f4f1bb6722e4929759bb7a7cf76828d61d918a09` |
+| Deploy transaction | [`8a96feb6…7b3e15`](https://stellar.expert/explorer/testnet/tx/8a96feb67972e3eedeacd848e602078e23acd6cec99b527fd48a0910ae7b3e15) |
 | Tokens | XLM and Circle's test USDC, through their Stellar Asset Contracts |
 
-Real transactions from a run of the demo on testnet:
+Real transactions from a run of the demo on this contract:
+
+| What happened | Transaction |
+|---|---|
+| Tunde sets up 2 USDC to Ada every minute, twice (`schedule`, with a USDC allowance for exactly 4) | [`370ee90d…c131c9`](https://stellar.expert/explorer/testnet/tx/370ee90d6a86a497ee32e54d69c3b5e29efa1818e2d68c6fa7b244e6f0c131c9) |
+| First instalment goes out, held for 30 seconds (`run_schedule`) | [`cc95a266…649d1a`](https://stellar.expert/explorer/testnet/tx/cc95a266a82cd1ed20f41db8f818ce071df0945445b268f2332266aef6649d1a) |
+| Its window closes and it lands with Ada (`release`) | [`f5ab1566…b35a7c`](https://stellar.expert/explorer/testnet/tx/f5ab1566e975bc81301092e944b7cb6ce68975db72e3ad6456fe3e0747b35a7c) |
+| Second and last instalment (`run_schedule`) | [`0ba26b54…47be05`](https://stellar.expert/explorer/testnet/tx/0ba26b54130d43a09744ea3906e4cff67e8c6688d7093ea51edeb16c8247be05) |
+| Tunde sets up 5 USDC a week to Mum (`schedule`) | [`75ae92b5…706bca`](https://stellar.expert/explorer/testnet/tx/75ae92b566474d98ef6ccd2c49ae767b063999e8fd6976dfe21290f49e706bca) |
+| …and stops it, withdrawing the allowance (`stop_schedule`) | [`677f84a1…e0f9d7`](https://stellar.expert/explorer/testnet/tx/677f84a16b9a78396c6d5e00255f3d5ea6c48d6ee456bbd21a00014c19e0f9d7) |
+| Tunde buys sneakers from `@adashoes`, 35 USDC held until they arrive (`send_protected`) | [`20508f05…3bc118`](https://stellar.expert/explorer/testnet/tx/20508f0555085bcca0088c38eedeebf4e8b9e96822346b83c9246e8f4b3bc118) |
+| They arrive; Tunde presses I got it and Ada is paid (`confirm`) | [`8797ccd9…b118ef`](https://stellar.expert/explorer/testnet/tx/8797ccd91e23b60f816e170c01a017cb019046e0369eeb46c81a6061abb118ef) |
+| Tunde splits a 90 USDC dinner with Mum and Ada (`request`, one per person) | [`12ac0a24…d939d8`](https://stellar.expert/explorer/testnet/tx/12ac0a24da7b492186fdcb93110b2384436983d0740c572649192f177cd939d8) |
+| Mum pays her share (`pay_request`) | [`c321e7b2…772048`](https://stellar.expert/explorer/testnet/tx/c321e7b2a07a0bed4512c89b9af6490183b6ebc352e61263cad5a49e0f772048) |
+| Undo Help has no USDC, buys it with XLM on the exchange, then pays Ada 5 USDC (`send`) | [`e97a846d…47ee38`](https://stellar.expert/explorer/testnet/tx/e97a846dd72c5e3ce74ba6a5062c284dbdb54d6fc1251790aa36c3f18147ee38) |
+
+Earlier, on the first version of the contract (payments, undo, trust and standing only):
 
 | What happened | Transaction |
 |---|---|

@@ -450,11 +450,25 @@
                   },
                   {
                     "key": {
+                      "symbol": "kind"
+                    },
+                    "val": {
+                      "u32": 0
+                    }
+                  },
+                  {
+                    "key": {
                       "symbol": "memo"
                     },
                     "val": {
                       "string": ""
                     }
+                  },
+                  {
+                    "key": {
+                      "symbol": "referee"
+                    },
+                    "val": "void"
                   },
                   {
                     "key": {
@@ -527,6 +541,14 @@
                   {
                     "key": {
                       "symbol": "delivered"
+                    },
+                    "val": {
+                      "u32": 0
+                    }
+                  },
+                  {
+                    "key": {
+                      "symbol": "refunded"
                     },
                     "val": {
                       "u32": 0

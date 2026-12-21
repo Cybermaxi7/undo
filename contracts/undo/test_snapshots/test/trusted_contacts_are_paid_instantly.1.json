@@ -548,11 +548,25 @@
                   },
                   {
                     "key": {
+                      "symbol": "kind"
+                    },
+                    "val": {
+                      "u32": 0
+                    }
+                  },
+                  {
+                    "key": {
                       "symbol": "memo"
                     },
                     "val": {
                       "string": "mum"
                     }
+                  },
+                  {
+                    "key": {
+                      "symbol": "referee"
+                    },
+                    "val": "void"
                   },
                   {
                     "key": {
@@ -628,6 +642,14 @@
                     },
                     "val": {
                       "u32": 1
+                    }
+                  },
+                  {
+                    "key": {
+                      "symbol": "refunded"
+                    },
+                    "val": {
+                      "u32": 0
                     }
                   },
                   {

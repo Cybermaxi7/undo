@@ -75,6 +75,25 @@ fn put(env: &Env, s: &Schedule) {
     bump(env, &key);
 }
 
+/// Allowance expiries are rounded to this many ledgers (about 5.7 hours).
+const EXPIRY_STEP: u32 = 4096;
+
+/// When the schedule's allowance should expire.
+///
+/// The payer's wallet signs the exact `approve` call, expiry included, when
+/// the transaction is simulated, and it lands a few ledgers later. An expiry
+/// worked out from "the current ledger" would differ between the two and the
+/// signature wouldn't match. Rounding it to a coarse step keeps it the same.
+/// Allowances can't outlive the network's maximum entry lifetime, so it is
+/// capped there, rounded down the same way.
+pub(crate) fn allowance_expiry(env: &Env, every: u64, count: u32) -> u32 {
+    let now = env.ledger().sequence();
+    let needed = ((every * count as u64) / 5).min(u32::MAX as u64) as u32 + crate::DAY_IN_LEDGERS;
+    let wanted = now.saturating_add(needed).div_ceil(EXPIRY_STEP) * EXPIRY_STEP;
+    let limit = (now + env.storage().max_ttl() - 1) / EXPIRY_STEP * EXPIRY_STEP;
+    wanted.min(limit).max(now)
+}
+
 #[contractimpl]
 impl Undo {
     /// Pay `to` `amount` every `every` seconds, `count` times, each payment
@@ -104,12 +123,9 @@ impl Undo {
             return Err(Error::HoldTooLong);
         }
 
-        // Let the contract draw the whole schedule, and no more. Allowances
-        // can't outlive the ledger's maximum entry lifetime, so cap it there.
+        // Let the contract draw the whole schedule, and no more.
         let total = amount * count as i128;
-        let ledgers_needed = ((every * count as u64) / 5) as u32 + crate::DAY_IN_LEDGERS;
-        let lifetime = ledgers_needed.min(env.storage().max_ttl() - 1);
-        let expiry = env.ledger().sequence() + lifetime;
+        let expiry = allowance_expiry(&env, every, count);
         token::Client::new(&env, &token).approve(
             &from,
             &env.current_contract_address(),
@@ -191,12 +207,14 @@ impl Undo {
         }
         s.active = false;
         put(&env, &s);
-        // Withdraw what's left of the allowance.
+        // Withdraw what's left of the allowance. A zero allowance needs no
+        // expiry, and a fixed one keeps the signed call identical however
+        // many ledgers pass before it lands.
         token::Client::new(&env, &s.token).approve(
             &s.from,
             &env.current_contract_address(),
             &0,
-            &env.ledger().sequence(),
+            &0,
         );
         ScheduleStopped { id }.publish(&env);
         Ok(())
