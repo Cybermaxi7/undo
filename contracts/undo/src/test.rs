@@ -342,3 +342,261 @@ fn undeliverable_payment_goes_back_to_sender() {
     assert_eq!(s.token.balance(&s.undo.address), 0);
     assert_eq!(s.undo.standing(&s.bob).delivered, 0);
 }
+
+// ------------------------------------------------------------------ names
+
+#[test]
+fn usernames_resolve_and_move() {
+    let s = setup();
+    let ada = String::from_str(&s.env, "ada_shoes");
+    s.undo.set_name(&s.alice, &ada);
+    assert_eq!(s.undo.resolve(&ada), Some(s.alice.clone()));
+    assert_eq!(s.undo.name_of(&s.alice), Some(ada.clone()));
+
+    // Taken by someone else.
+    assert_eq!(s.undo.try_set_name(&s.bob, &ada), Err(Ok(Error::NameTaken)));
+
+    // Changing name frees the old one.
+    let new = String::from_str(&s.env, "ada2");
+    s.undo.set_name(&s.alice, &new);
+    assert_eq!(s.undo.resolve(&ada), None);
+    assert_eq!(s.undo.resolve(&new), Some(s.alice.clone()));
+    s.undo.set_name(&s.bob, &ada);
+    assert_eq!(s.undo.resolve(&ada), Some(s.bob.clone()));
+}
+
+#[test]
+fn usernames_are_checked() {
+    let s = setup();
+    for bad in [
+        "ab",
+        "Ada",
+        "ada shoes",
+        "ada-shoes",
+        "a_name_that_is_far_too_long",
+    ] {
+        assert_eq!(
+            s.undo
+                .try_set_name(&s.alice, &String::from_str(&s.env, bad)),
+            Err(Ok(Error::BadName)),
+            "{bad} should be refused"
+        );
+    }
+}
+
+// --------------------------------------------------------------- requests
+
+#[test]
+fn requests_can_be_paid_with_an_undo_window() {
+    let s = setup();
+    let memo = String::from_str(&s.env, "Dinner");
+    let rid = s
+        .undo
+        .request(&s.bob, &s.alice, &s.token.address, &200, &memo);
+    let open = s.undo.requests_for(&s.alice);
+    assert_eq!(open.len(), 1);
+    assert_eq!(open.get(0).unwrap().status, RequestStatus::Open);
+    assert_eq!(s.undo.requests_by(&s.bob).len(), 1);
+
+    let pid = s.undo.pay_request(&rid, &60);
+    let r = s.undo.requests_for(&s.alice).get(0).unwrap();
+    assert_eq!(r.status, RequestStatus::Paid);
+    assert_eq!(r.payment, pid);
+    let p = s.undo.payment(&pid);
+    assert_eq!(p.status, Status::Held);
+    assert_eq!(p.to, s.bob);
+    assert_eq!(p.memo, memo);
+
+    // Already paid.
+    assert_eq!(
+        s.undo.try_pay_request(&rid, &60),
+        Err(Ok(Error::RequestClosed))
+    );
+}
+
+#[test]
+fn requests_can_be_declined_or_cancelled() {
+    let s = setup();
+    let m = memo(&s.env, "");
+    let a = s.undo.request(&s.bob, &s.alice, &s.token.address, &5, &m);
+    let b = s.undo.request(&s.bob, &s.carol, &s.token.address, &5, &m);
+    s.undo.decline_request(&a);
+    s.undo.cancel_request(&b);
+    assert_eq!(
+        s.undo.requests_by(&s.bob).get(0).unwrap().status,
+        RequestStatus::Cancelled
+    );
+    assert_eq!(
+        s.undo.requests_by(&s.bob).get(1).unwrap().status,
+        RequestStatus::Declined
+    );
+    assert_eq!(
+        s.undo.try_pay_request(&a, &60),
+        Err(Ok(Error::RequestClosed))
+    );
+}
+
+// -------------------------------------------------------------- purchases
+
+#[test]
+fn protected_purchase_confirmed_by_buyer() {
+    let s = setup();
+    let id = s.undo.send_protected(
+        &s.alice,
+        &s.bob,
+        &s.token.address,
+        &1_000,
+        &(3 * 86_400),
+        &s.carol,
+        &memo(&s.env, "Shoes"),
+    );
+    let p = s.undo.payment(&id);
+    assert_eq!(p.kind, Kind::Protected);
+    assert_eq!(p.referee, Some(s.carol.clone()));
+    assert_eq!(s.token.balance(&s.undo.address), 1_000);
+    // No undo on a purchase.
+    assert_eq!(s.undo.try_undo(&id), Err(Ok(Error::NotUndoable)));
+    // The seller can't release it early.
+    assert_eq!(s.undo.try_release(&id), Err(Ok(Error::WindowOpen)));
+
+    s.undo.confirm(&id);
+    assert_eq!(s.undo.payment(&id).status, Status::Delivered);
+    assert_eq!(s.token.balance(&s.bob), 11_000);
+    assert_eq!(s.undo.refereeing(&s.carol).len(), 1);
+}
+
+#[test]
+fn protected_purchase_pays_seller_after_deadline() {
+    let s = setup();
+    let id = s.undo.send_protected(
+        &s.alice,
+        &s.bob,
+        &s.token.address,
+        &700,
+        &600,
+        &s.carol,
+        &memo(&s.env, ""),
+    );
+    advance(&s.env, 600);
+    assert_eq!(s.undo.try_dispute(&id), Err(Ok(Error::WindowClosed)));
+    s.undo.release(&id);
+    assert_eq!(s.undo.payment(&id).status, Status::Delivered);
+    assert_eq!(s.token.balance(&s.bob), 10_700);
+}
+
+#[test]
+fn disputed_purchase_is_settled_by_referee() {
+    let s = setup();
+    let m = memo(&s.env, "");
+    let a = s
+        .undo
+        .send_protected(&s.alice, &s.bob, &s.token.address, &300, &600, &s.carol, &m);
+    let b = s
+        .undo
+        .send_protected(&s.alice, &s.bob, &s.token.address, &200, &600, &s.carol, &m);
+    s.undo.dispute(&a);
+    s.undo.dispute(&b);
+    assert_eq!(s.undo.payment(&a).status, Status::Disputed);
+    // Disputed money doesn't release on the deadline.
+    advance(&s.env, 700);
+    assert_eq!(s.undo.try_release(&a), Err(Ok(Error::NotHeld)));
+
+    s.undo.settle(&a, &false);
+    let auths = s.env.auths();
+    assert_eq!(auths[0].0, s.carol);
+    assert_eq!(s.undo.payment(&a).status, Status::Refunded);
+    s.undo.settle(&b, &true);
+    assert_eq!(s.undo.payment(&b).status, Status::Delivered);
+
+    assert_eq!(s.token.balance(&s.alice), 10_000 - 200);
+    assert_eq!(s.token.balance(&s.bob), 10_200);
+    assert_eq!(s.undo.standing(&s.bob).refunded, 1);
+    assert_eq!(s.undo.try_settle(&a, &true), Err(Ok(Error::NotDisputed)));
+}
+
+#[test]
+fn seller_can_refund_a_purchase_and_referee_must_be_a_third_party() {
+    let s = setup();
+    let m = memo(&s.env, "");
+    assert_eq!(
+        s.undo
+            .try_send_protected(&s.alice, &s.bob, &s.token.address, &1, &600, &s.bob, &m),
+        Err(Ok(Error::BadReferee))
+    );
+    let id = s
+        .undo
+        .send_protected(&s.alice, &s.bob, &s.token.address, &50, &600, &s.carol, &m);
+    s.undo.dispute(&id);
+    s.undo.send_back(&id);
+    assert_eq!(s.undo.payment(&id).status, Status::Returned);
+    assert_eq!(s.token.balance(&s.alice), 10_000);
+    // Confirm only applies to purchases.
+    let t = s.undo.send(&s.alice, &s.bob, &s.token.address, &1, &60, &m);
+    assert_eq!(s.undo.try_confirm(&t), Err(Ok(Error::NotProtected)));
+}
+
+// -------------------------------------------------------------- schedules
+
+#[test]
+fn schedule_makes_held_instalments_until_done() {
+    let s = setup();
+    let m = memo(&s.env, "Rent");
+    let sid = s.undo.schedule(
+        &s.alice,
+        &s.bob,
+        &s.token.address,
+        &100,
+        &3_600,
+        &3,
+        &600,
+        &m,
+    );
+    assert_eq!(s.token.allowance(&s.alice, &s.undo.address), 300);
+    // No money moves when it's created.
+    assert_eq!(s.token.balance(&s.alice), 10_000);
+
+    let first = s.undo.run_schedule(&sid);
+    assert_eq!(s.undo.payment(&first).status, Status::Held);
+    assert_eq!(s.token.balance(&s.alice), 9_900);
+    // Not due again yet.
+    assert_eq!(s.undo.try_run_schedule(&sid), Err(Ok(Error::NotDue)));
+
+    // The payer can undo one instalment.
+    s.undo.undo(&first);
+    assert_eq!(s.token.balance(&s.alice), 10_000);
+
+    advance(&s.env, 3_600);
+    s.undo.run_schedule(&sid);
+    advance(&s.env, 3_600);
+    s.undo.run_schedule(&sid);
+    let info = s.undo.schedule_info(&sid);
+    assert_eq!(info.left, 0);
+    assert!(!info.active);
+    assert_eq!(info.payments.len(), 3);
+    advance(&s.env, 3_600);
+    assert_eq!(s.undo.try_run_schedule(&sid), Err(Ok(Error::ScheduleEnded)));
+    assert_eq!(s.undo.schedules_by(&s.alice).len(), 1);
+}
+
+#[test]
+fn stopped_schedule_withdraws_its_allowance() {
+    let s = setup();
+    let m = memo(&s.env, "");
+    let sid = s
+        .undo
+        .schedule(&s.alice, &s.bob, &s.token.address, &10, &120, &5, &60, &m);
+    s.undo.stop_schedule(&sid);
+    assert_eq!(s.token.allowance(&s.alice, &s.undo.address), 0);
+    assert_eq!(s.undo.try_run_schedule(&sid), Err(Ok(Error::ScheduleEnded)));
+    // Hold must be shorter than the gap between instalments.
+    assert_eq!(
+        s.undo
+            .try_schedule(&s.alice, &s.bob, &s.token.address, &10, &120, &5, &120, &m),
+        Err(Ok(Error::HoldTooLong))
+    );
+    assert_eq!(
+        s.undo
+            .try_schedule(&s.alice, &s.bob, &s.token.address, &10, &30, &5, &60, &m),
+        Err(Ok(Error::BadSchedule))
+    );
+}
