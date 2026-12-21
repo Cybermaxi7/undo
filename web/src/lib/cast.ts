@@ -105,16 +105,15 @@ export async function setUpCast(onStep: (steps: SetupStep[]) => void): Promise<P
     tick(current++, "done");
 
     const STAKE = BigInt(25) * BigInt(10_000_000);
-    await Promise.all(
-      [
-        { p: mum, memo: "Fridge deposit" },
-        { p: ada, memo: "Phone screen" },
-      ].map(async ({ p, memo }) => {
-        const s = signerFor(p);
-        const { id } = await api.send(s, quick.address, STAKE, 600, memo);
-        await api.undo(s, id);
-      }),
-    );
+    // One after the other: both payments touch Quick Deals NG's records.
+    for (const { p, memo } of [
+      { p: mum, memo: "Fridge deposit" },
+      { p: ada, memo: "Phone screen" },
+    ]) {
+      const s = signerFor(p);
+      const { id } = await api.send(s, quick.address, STAKE, 600, memo);
+      await api.undo(s, id);
+    }
     tick(current++, "done");
 
     save(people, true);

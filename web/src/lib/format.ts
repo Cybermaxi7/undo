@@ -19,6 +19,12 @@ export function formatAmount(stroops: bigint): string {
   return `${neg ? "-" : ""}${whole}.${frac}`;
 }
 
+/** Balances to the cent: fees leave long tails of stroops that nobody needs to read. */
+export function formatBalance(stroops: bigint): string {
+  const cent = BigInt(100_000);
+  return formatAmount(stroops - (stroops % cent));
+}
+
 export function shortAddress(a: string): string {
   return a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a;
 }

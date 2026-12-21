@@ -101,7 +101,7 @@ async function simulate(method: string, args: xdr.ScVal[], contractId = CONTRACT
   return scValToNative(sim.result.retval);
 }
 
-async function invoke(signer: Signer, method: string, args: xdr.ScVal[]) {
+async function invokeOnce(signer: Signer, method: string, args: xdr.ScVal[]) {
   const account = await server.getAccount(signer.address);
   const built = new TransactionBuilder(account, {
     fee: BASE_FEE,
@@ -126,12 +126,30 @@ async function invoke(signer: Signer, method: string, args: xdr.ScVal[]) {
 
   const done = await server.pollTransaction(sent.hash, { attempts: 30 });
   if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new TxError("The network rejected this transaction.", sent.hash);
+    throw new RejectedError("The network rejected this transaction.", sent.hash);
   }
   return {
     hash: sent.hash,
     value: done.returnValue ? scValToNative(done.returnValue) : undefined,
   };
+}
+
+/** Accepted by the RPC but failed when applied. Nothing changed on chain. */
+class RejectedError extends TxError {}
+
+/**
+ * A transaction is priced from a simulation. If someone else changes the
+ * same records between our simulation and our turn in the ledger (two people
+ * paying one account at once), it can come in over budget and fail. A
+ * failed transaction changes nothing, so we price it again and resend once.
+ */
+async function invoke(signer: Signer, method: string, args: xdr.ScVal[]) {
+  try {
+    return await invokeOnce(signer, method, args);
+  } catch (e) {
+    if (!(e instanceof RejectedError)) throw e;
+    return await invokeOnce(signer, method, args);
+  }
 }
 
 function toPayment(raw: Record<string, unknown>): Payment {

@@ -8,7 +8,7 @@ import { Wordmark } from "@/components/Wordmark";
 import { api, IS_PREVIEW, Status, type Payment, type Signer } from "@/lib/api";
 import { forgetCast, loadCast, setUpCast, signerFor, type Person, type SetupStep } from "@/lib/cast";
 import { CONTRACT_ID, EXPLORER } from "@/lib/config";
-import { formatAmount, formatWhen, shortAddress } from "@/lib/format";
+import { formatAmount, formatBalance, formatWhen, shortAddress } from "@/lib/format";
 import { connectFreighter } from "@/lib/wallet";
 
 interface Me {
@@ -45,7 +45,7 @@ export default function AppPage() {
       setMe(asMe(people[0]));
       setStage("ready");
     } catch (e) {
-      setError(`Setup stopped: ${(e as Error).message}. Friendbot is sometimes slow; try again in a minute.`);
+      setError(`Setup stopped: ${(e as Error).message} Testnet is sometimes slow; press Try again.`);
     }
   }
 
@@ -187,6 +187,8 @@ function Wallet({
   const [notice, setNotice] = useState<Notice | null>(null);
   const [working, setWorking] = useState<Set<number>>(new Set());
   const [stamped, setStamped] = useState<Set<number>>(new Set());
+  // Bumped on every refresh that changes payments, so the send panel re-checks the recipient.
+  const [version, setVersion] = useState(0);
   const releasing = useRef<Set<number>>(new Set());
 
   const contacts: Contact[] = useMemo(
@@ -210,8 +212,15 @@ function Wallet({
         api.xlmBalance(me.address),
         api.chainNow(),
       ]);
-      setOut(o);
-      setInc(i);
+      const sig = (list: Payment[]) => list.map((p) => `${p.id}:${p.status}`).join(",");
+      setOut((prev) => {
+        if (sig(prev) !== sig(o)) setVersion((v) => v + 1);
+        return o;
+      });
+      setInc((prev) => {
+        if (sig(prev) !== sig(i)) setVersion((v) => v + 1);
+        return i;
+      });
       setBalance(b);
       setOffset(t - Date.now() / 1000);
       setLoaded(true);
@@ -249,16 +258,26 @@ function Wallet({
     for (const p of [...heldOut, ...heldIn]) {
       if (now >= p.releaseAt + 1 && !releasing.current.has(p.id)) {
         releasing.current.add(p.id);
+        const incoming = p.to === me.address;
         api
           .release(me.signer, p.id)
-          .then(refresh)
+          .then((r) => {
+            setNotice({
+              kind: "ok",
+              text: incoming
+                ? `${formatAmount(p.amount)} XLM from ${nameOf(p.from)} has landed in your account.`
+                : `The window closed. ${formatAmount(p.amount)} XLM has landed with ${nameOf(p.to)}.`,
+              hash: r.hash,
+            });
+            return refresh();
+          })
           .catch(() => {
             // Someone else may have released it first; the next refresh shows it.
             releasing.current.delete(p.id);
           });
       }
     }
-  }, [now, heldOut, heldIn, me, refresh]);
+  }, [now, heldOut, heldIn, me, refresh, nameOf]);
 
   async function act(id: number, run: () => Promise<{ hash: string }>, done: string, stamp = false) {
     setWorking((w) => new Set(w).add(id));
@@ -311,7 +330,7 @@ function Wallet({
             <span className="who__addr">{shortAddress(me.address)}</span>
           )}
           <span className="who__balance money num" aria-label="Balance">
-            {balance === null ? "…" : formatAmount(balance)}
+            {balance === null ? "…" : formatBalance(balance)}
             <small>XLM</small>
           </span>
           <button className="link-button who__reset" onClick={onReset}>
@@ -330,6 +349,7 @@ function Wallet({
           ) : null}
           <SendPanel
             key={me.address}
+            version={version}
             me={me.signer}
             contacts={contacts}
             balance={balance}

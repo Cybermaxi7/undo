@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { api, type Signer, type Standing } from "@/lib/api";
 import { HOLDS } from "@/lib/config";
-import { formatAmount, holdLabel, shortAddress, toStroops } from "@/lib/format";
+import { formatAmount, formatBalance, holdLabel, shortAddress, toStroops } from "@/lib/format";
 import { isAccountAddress } from "@/lib/stellar";
 
 export interface Contact {
@@ -32,7 +32,10 @@ export function SendPanel({
   onSent,
   onError,
   onTrustChanged,
+  version,
 }: {
+  /** Changes whenever payments change, so the recipient check stays current. */
+  version: number;
   me: Signer;
   contacts: Contact[];
   balance: bigint | null;
@@ -47,7 +50,6 @@ export function SendPanel({
   const [hold, setHold] = useState<number>(600);
   const [memo, setMemo] = useState("");
   const [check, setCheck] = useState<Check | null>(null);
-  const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState<"send" | "trust" | null>(null);
 
   const target = to.trim();
@@ -57,10 +59,12 @@ export function SendPanel({
 
   // Look the recipient up whenever it changes.
   useEffect(() => {
-    setCheck(null);
-    if (!validTarget) return;
+    if (!validTarget) {
+      setCheck(null);
+      return;
+    }
     let live = true;
-    setChecking(true);
+    setCheck((c) => (c && c.address === target ? c : null));
     Promise.all([
       api.isTrusted(me.address, target),
       api.historyWith(me.address, target),
@@ -69,17 +73,17 @@ export function SendPanel({
       .then(([trusted, h, standing]) => {
         if (live) setCheck({ address: target, trusted, sent: h.sent, undoneByMe: h.undone, standing });
       })
-      .catch(() => live && setCheck(null))
-      .finally(() => live && setChecking(false));
+      .catch(() => live && setCheck(null));
     return () => {
       live = false;
     };
-  }, [target, validTarget, me.address]);
+  }, [target, validTarget, me.address, version]);
 
   const trusted = check?.address === target && check.trusted;
   const name = validTarget ? nameOf(target) : "";
   const tooMuch = stroops !== null && balance !== null && stroops > balance;
-  const canSend = validTarget && stroops !== null && !tooMuch && busy === null && !checking;
+  const known = check !== null && check.address === target;
+  const canSend = validTarget && stroops !== null && !tooMuch && busy === null && known;
 
   const buttonLabel = useMemo(() => {
     if (busy === "send") return trusted ? "Sending…" : "Putting it in the air…";
@@ -163,7 +167,7 @@ export function SendPanel({
           <p className="check__line">That isn&apos;t a Stellar account address yet.</p>
         ) : target === me.address ? (
           <p className="check__line">That&apos;s your own account.</p>
-        ) : checking || !check ? (
+        ) : !known ? (
           <p className="check__line quiet">Checking {shortAddress(target)}…</p>
         ) : (
           <Verdict check={check} name={name} busy={busy === "trust"} onToggleTrust={toggleTrust} />
@@ -188,7 +192,7 @@ export function SendPanel({
           {tooMuch
             ? "That's more than you have."
             : balance !== null
-              ? `You have ${formatAmount(balance)} XLM.`
+              ? `You have ${formatBalance(balance)} XLM.`
               : " "}
         </p>
       </div>
