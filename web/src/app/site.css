@@ -1,0 +1,372 @@
+/* Page layout for the landing page and the app shell. */
+
+.wrap {
+  width: min(100% - 2.5rem, 72rem);
+  margin-inline: auto;
+}
+
+/* ------------------------------------------------------------- masthead */
+
+.masthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 1.25rem;
+  border-bottom: 1px solid var(--ink);
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 0.06em;
+  font-size: var(--t-xl);
+  font-weight: 800;
+  font-stretch: 125%;
+  letter-spacing: -0.03em;
+  text-decoration: none;
+  line-height: 1;
+}
+
+.wordmark svg {
+  width: 0.62em;
+  height: 0.62em;
+  color: var(--red);
+  margin-bottom: 0.02em;
+}
+
+.masthead__nav {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  font-size: var(--t-s);
+}
+
+.masthead__nav > a:not(.btn) {
+  text-decoration: none;
+}
+
+.masthead__nav > a:not(.btn):hover {
+  text-decoration: underline;
+}
+
+/* ----------------------------------------------------------------- hero */
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 3.5rem;
+  align-items: center;
+  padding-block: 4.5rem 5rem;
+}
+
+.hero__title {
+  font-size: clamp(2.6rem, 6.2vw, 5.4rem);
+  line-height: 0.96;
+  font-weight: 760;
+  font-stretch: 108%;
+  letter-spacing: -0.035em;
+  max-width: 13ch;
+  text-wrap: balance;
+}
+
+.hero__lede {
+  margin-top: 1.75rem;
+  font-size: var(--t-l);
+  line-height: 1.5;
+  max-width: 34rem;
+  color: var(--ink-soft);
+}
+
+.hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+.hero__fine {
+  margin-top: 1rem;
+  font-size: var(--t-s);
+  color: var(--ash);
+}
+
+.demo {
+  max-width: 27rem;
+  margin-left: auto;
+}
+
+.demo__hint {
+  margin-top: 0.875rem;
+  font-size: var(--t-s);
+  color: var(--ink-soft);
+}
+
+/* A settled payment: a plain receipt with a stamp across its corner. */
+.slip {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 13.5rem;
+  padding: 1.5rem 1.25rem 1.5rem 1.5rem;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sheet);
+}
+
+.slip__title {
+  font-weight: 650;
+}
+
+.slip__amount {
+  font-size: var(--t-2xl);
+  line-height: 1.15;
+  margin-top: 0.25rem;
+}
+
+.slip__amount small {
+  font-size: 0.5em;
+  font-stretch: 100%;
+  margin-left: 0.3em;
+  letter-spacing: 0;
+}
+
+.slip--undone .slip__amount {
+  text-decoration: line-through;
+  text-decoration-color: var(--red);
+  text-decoration-thickness: 2px;
+}
+
+.slip__note {
+  margin-top: 0.75rem;
+  font-size: var(--t-s);
+  color: var(--ink-soft);
+  max-width: 17rem;
+}
+
+.slip .postmark {
+  margin-right: -0.25rem;
+}
+
+/* ---------------------------------------------------------------- route */
+
+.section-title {
+  font-size: var(--t-xl);
+  font-weight: 700;
+  font-stretch: 104%;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+.route {
+  padding-block: 4rem;
+  border-top: 1px solid var(--ink);
+}
+
+.route__steps {
+  list-style: none;
+  counter-reset: step;
+  padding: 0;
+  margin: 2.25rem 0 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2.5rem;
+}
+
+.route__steps li {
+  counter-increment: step;
+  position: relative;
+  padding-top: 3rem;
+}
+
+/* The route line: a dashed flight path joining the three stops. */
+.route__steps li::before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2rem;
+  height: 2rem;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper);
+  font-weight: 700;
+  font-size: var(--t-s);
+  z-index: 1;
+}
+
+.route__steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 1rem;
+  left: 2.5rem;
+  right: -2rem;
+  border-top: 1.5px dashed var(--ink);
+}
+
+.route__steps li:nth-child(2)::before {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.route__steps h3 {
+  font-size: var(--t-l);
+  font-weight: 650;
+}
+
+.route__steps p {
+  margin-top: 0.5rem;
+  color: var(--ink-soft);
+  max-width: 30ch;
+}
+
+/* ----------------------------------------------------------------- pair */
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-top: 1px solid var(--ink);
+}
+
+.pair__item {
+  padding: 3.5rem 3rem 4rem 0;
+}
+
+.pair__item + .pair__item {
+  padding: 3.5rem 0 4rem 3rem;
+  border-left: 1px solid var(--rule);
+}
+
+.pair__item > p {
+  margin-top: 0.75rem;
+  color: var(--ink-soft);
+  max-width: 36rem;
+}
+
+.warning-sample {
+  margin-top: 1.5rem;
+  padding: 0.875rem 1rem;
+  border-left: 4px solid var(--red);
+  background: var(--red-wash);
+  color: #6d0d16;
+  font-size: var(--t-s);
+}
+
+.warning-sample strong {
+  font-weight: 700;
+  color: var(--red);
+}
+
+/* ---------------------------------------------------------------- chain */
+
+.chain {
+  padding-block: 3.5rem 4rem;
+  border-top: 1px solid var(--ink);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem 3rem;
+}
+
+.chain > p {
+  grid-column: 1;
+  color: var(--ink-soft);
+  max-width: 36rem;
+}
+
+.chain__facts {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  margin: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.chain__facts > div {
+  display: grid;
+  grid-template-columns: 7rem 1fr;
+  gap: 1rem;
+  padding-block: 0.75rem;
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--t-s);
+}
+
+.chain__facts dt {
+  color: var(--ash);
+}
+
+.chain__facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.colophon {
+  padding-block: 1.5rem 2.5rem;
+  border-top: 1px solid var(--ink);
+  font-size: var(--t-s);
+  color: var(--ash);
+}
+
+/* ----------------------------------------------------------- responsive */
+
+@media (max-width: 900px) {
+  .hero {
+    grid-template-columns: 1fr;
+    gap: 3rem;
+    padding-block: 3rem 3.5rem;
+  }
+  .demo {
+    margin-left: 0;
+  }
+  .route__steps {
+    grid-template-columns: 1fr;
+    gap: 2rem;
+  }
+  .route__steps li {
+    padding: 0 0 0 3rem;
+  }
+  .route__steps li:not(:last-child)::after {
+    top: 2.5rem;
+    left: 1rem;
+    right: auto;
+    bottom: -2rem;
+    border-top: 0;
+    border-left: 1.5px dashed var(--ink);
+  }
+  .pair {
+    grid-template-columns: 1fr;
+  }
+  .pair__item,
+  .pair__item + .pair__item {
+    padding: 3rem 0;
+    border-left: 0;
+  }
+  .pair__item + .pair__item {
+    border-top: 1px solid var(--rule);
+  }
+  .chain {
+    grid-template-columns: 1fr;
+  }
+  .chain__facts {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
+
+@media (max-width: 520px) {
+  .masthead__nav > a:not(.btn) {
+    display: none;
+  }
+  .slip {
+    grid-template-columns: 1fr;
+  }
+  .slip .postmark {
+    position: absolute;
+    right: 0.5rem;
+    top: 0.5rem;
+    width: 84px;
+    height: 84px;
+  }
+}

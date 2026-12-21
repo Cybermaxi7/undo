@@ -1,0 +1,126 @@
+import { Keypair } from "@stellar/stellar-sdk";
+import { api, IS_PREVIEW } from "./api";
+import { CONTRACT_ID } from "./config";
+import { keypairSigner, type Signer } from "./stellar";
+
+/**
+ * Four test people, so anyone can try Undo without a wallet. Their keys
+ * live in this browser only and hold testnet lumens from Friendbot.
+ */
+export type Role = "you" | "mum" | "ada" | "quick";
+
+export interface Person {
+  role: Role;
+  name: string;
+  about: string;
+  secret: string;
+  address: string;
+}
+
+const PEOPLE: { role: Role; name: string; about: string }[] = [
+  { role: "you", name: "Tunde", about: "You, to start with" },
+  { role: "mum", name: "Mum", about: "Tunde trusts her, so she's paid instantly" },
+  { role: "ada", name: "Ada", about: "Sells shoes online. Tunde has never paid her" },
+  { role: "quick", name: "Quick Deals NG", about: "Two people have already taken money back" },
+];
+
+const KEY = "undo.cast.v1";
+
+interface Saved {
+  contract: string;
+  people: Person[];
+  seeded: boolean;
+}
+
+export function loadCast(): Person[] | null {
+  if (IS_PREVIEW) return null;
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as Saved;
+    return saved.contract === CONTRACT_ID && saved.seeded ? saved.people : null;
+  } catch {
+    return null;
+  }
+}
+
+function save(people: Person[], seeded: boolean) {
+  if (IS_PREVIEW) return;
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ contract: CONTRACT_ID, people, seeded } satisfies Saved));
+  } catch {
+    /* private mode: the cast simply won't survive a reload */
+  }
+}
+
+export function forgetCast() {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    /* nothing to forget */
+  }
+}
+
+export function signerFor(p: Person): Signer {
+  return keypairSigner(p.secret);
+}
+
+export interface SetupStep {
+  label: string;
+  state: "waiting" | "working" | "done" | "failed";
+}
+
+/**
+ * Create and fund the four people, then give Quick Deals NG a history:
+ * Mum and Ada each send it a little and take it back.
+ */
+export async function setUpCast(onStep: (steps: SetupStep[]) => void): Promise<Person[]> {
+  const steps: SetupStep[] = [
+    { label: "Create four test accounts", state: "working" },
+    { label: "Fund them with test lumens from Friendbot", state: "waiting" },
+    { label: "Tunde marks Mum as trusted", state: "waiting" },
+    { label: "Mum and Ada pay Quick Deals NG, then take it back", state: "waiting" },
+  ];
+  const tick = (i: number, state: SetupStep["state"]) => {
+    steps[i] = { ...steps[i], state };
+    if (state === "done" && steps[i + 1]) steps[i + 1] = { ...steps[i + 1], state: "working" };
+    onStep(steps.map((s) => ({ ...s })));
+  };
+  onStep(steps.map((s) => ({ ...s })));
+
+  let current = 0;
+  try {
+    const people: Person[] = PEOPLE.map((p) => {
+      const kp = Keypair.random();
+      return { ...p, secret: kp.secret(), address: kp.publicKey() };
+    });
+    save(people, false);
+    tick(current++, "done");
+
+    await Promise.all(people.map((p) => api.fund(p.address)));
+    tick(current++, "done");
+
+    const [you, mum, ada, quick] = people;
+    await api.setTrusted(signerFor(you), mum.address, true);
+    tick(current++, "done");
+
+    const STAKE = BigInt(25) * BigInt(10_000_000);
+    await Promise.all(
+      [
+        { p: mum, memo: "Fridge deposit" },
+        { p: ada, memo: "Phone screen" },
+      ].map(async ({ p, memo }) => {
+        const s = signerFor(p);
+        const { id } = await api.send(s, quick.address, STAKE, 600, memo);
+        await api.undo(s, id);
+      }),
+    );
+    tick(current++, "done");
+
+    save(people, true);
+    return people;
+  } catch (e) {
+    tick(current, "failed");
+    throw e;
+  }
+}
