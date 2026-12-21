@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { api, type Signer, type Standing } from "@/lib/api";
 import { HOLDS, TOKENS, type Token } from "@/lib/config";
 import type { Contact, PaymentRequest } from "@/lib/contacts";
-import { formatAmount, formatBalance, holdLabel, shortAddress, toStroops } from "@/lib/format";
+import { formatAmount, formatBalance, holdLabel, initials, shortAddress, toStroops } from "@/lib/format";
 import { isAccountAddress } from "@/lib/stellar";
 
 export type Balances = Partial<Record<Token["code"], bigint>>;
@@ -194,6 +194,9 @@ export function SendPanel({
                 aria-pressed={target === c.address}
                 onClick={() => setTo(c.address)}
               >
+                <span className="avatar" aria-hidden="true">
+                  {initials(c.name)}
+                </span>
                 {c.name}
               </button>
             ))}
@@ -227,7 +230,7 @@ export function SendPanel({
                 if (e.key === "Enter") save(e as unknown as React.FormEvent);
               }}
             />
-            <button type="button" className="btn btn--small btn--line" onClick={save} disabled={!saveName.trim()}>
+            <button type="button" className="btn btn--small btn--ghost" onClick={save} disabled={!saveName.trim()}>
               Save contact
             </button>
           </div>
@@ -292,7 +295,7 @@ export function SendPanel({
       </div>
 
       <fieldset className="field holds" disabled={trusted} aria-describedby={ids.hold}>
-        <legend>Undo window</legend>
+        <legend>Time to undo</legend>
         <div className="holds__row">
           {HOLDS.map((h) => (
             <label key={h.seconds} className={`hold${hold === h.seconds && !trusted ? " hold--on" : ""}`}>

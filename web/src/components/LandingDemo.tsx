@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Envelope } from "./Envelope";
-import { Postmark } from "./Postmark";
+import { HeldCard } from "./HeldCard";
 
 const HOLD = 20;
 const AMOUNT = BigInt(50) * BigInt(10_000_000);
@@ -14,7 +13,6 @@ export function LandingDemo() {
   const [phase, setPhase] = useState<Phase>("held");
   const [start, setStart] = useState(() => Date.now() / 1000);
   const [now, setNow] = useState(start);
-  const [stampedAt, setStampedAt] = useState<Date | null>(null);
   const undoRef = useRef<HTMLButtonElement>(null);
   const replayRef = useRef<HTMLButtonElement>(null);
 
@@ -23,10 +21,7 @@ export function LandingDemo() {
     const t = setInterval(() => {
       const n = Date.now() / 1000;
       setNow(n);
-      if (n >= start + HOLD) {
-        setPhase("landed");
-        setStampedAt(new Date());
-      }
+      if (n >= start + HOLD) setPhase("landed");
     }, 250);
     return () => clearInterval(t);
   }, [phase, start]);
@@ -39,15 +34,15 @@ export function LandingDemo() {
     const s = Date.now() / 1000;
     setStart(s);
     setNow(s);
-    setStampedAt(null);
     setPhase("held");
     requestAnimationFrame(() => undoRef.current?.focus({ preventScroll: true }));
   }
 
-  if (phase === "held") {
-    return (
-      <div className="demo">
-        <Envelope
+  return (
+    <div className="demo">
+      <p className="demo__label">Try it</p>
+      {phase === "held" ? (
+        <HeldCard
           direction="out"
           counterparty="Quick Deals NG"
           amount={AMOUNT}
@@ -57,51 +52,29 @@ export function LandingDemo() {
           releaseAt={start + HOLD}
           now={now}
           action={
-            <button
-              ref={undoRef}
-              className="btn btn--undo"
-              onClick={() => {
-                setPhase("undone");
-                setStampedAt(new Date());
-              }}
-            >
+            <button ref={undoRef} className="btn btn--undo" onClick={() => setPhase("undone")}>
               Undo
             </button>
           }
         />
-        <p className="demo__hint">The seller stopped replying. You have {HOLD} seconds here; in the app you choose the window.</p>
-      </div>
-    );
-  }
-
-  const undone = phase === "undone";
-  return (
-    <div className="demo">
-      <div className={`slip ${undone ? "slip--undone" : "slip--landed"}`}>
-        <div className="slip__text">
-          <p className="slip__title">{undone ? "Returned to you" : "Delivered"}</p>
-          <p className="money slip__amount">
+      ) : (
+        <div className={`outcome outcome--${phase}`} role="status">
+          <p className="outcome__title">{phase === "undone" ? "Back in your account" : "Delivered"}</p>
+          <p className={`outcome__amount money${phase === "undone" ? " outcome__amount--back" : ""}`}>
             50.00<small>USDC</small>
           </p>
-          <p className="slip__note">
-            {undone
-              ? "The money never reached Quick Deals NG. It's back in your account."
-              : "The window closed, so Quick Deals NG has the money now. That's the point of choosing a window you'll notice in."}
+          <p className="outcome__note">
+            {phase === "undone"
+              ? "Quick Deals NG never got it. One tap, and the money came home."
+              : "The window closed, so Quick Deals NG has it now. That's why you pick a window you'll notice in."}
           </p>
+          <button ref={replayRef} className="link-button outcome__again" onClick={replay}>
+            Send it again
+          </button>
         </div>
-        {stampedAt ? (
-          <Postmark
-            ring={undone ? "RETURNED TO SENDER" : "DELIVERED"}
-            tone={undone ? "red" : "blue"}
-            date={stampedAt}
-            fresh
-          />
-        ) : null}
-      </div>
+      )}
       <p className="demo__hint">
-        <button ref={replayRef} className="link-button" onClick={replay}>
-          Send it again
-        </button>
+        The seller stopped replying. Here you have {HOLD} seconds; in the app you choose the window.
       </p>
     </div>
   );

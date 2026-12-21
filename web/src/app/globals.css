@@ -1,48 +1,49 @@
-@import "@fontsource-variable/archivo/wdth.css";
+@import "@fontsource-variable/funnel-display";
+@import "@fontsource-variable/funnel-sans";
 
 /*
-  Undo, visual system.
+  Undo, Night.
 
-  One rule carries the whole identity: the red-and-blue airmail border
-  only ever appears around money that is still in the air (a held
-  payment). It drains clockwise as the undo window runs out. Everything
-  else is black ink on cool paper, set in one family, Archivo, using its
-  width axis: wide for money, normal for words, narrow for stamps.
+  Black, white and two colours that mean something:
+    coral: money that can still be taken back (the countdown ring, Undo,
+           warnings about accounts people pull money back from)
+    blue:  trust (trusted contacts, the chosen undo window)
+  Funnel Display carries the numbers and headlines; Funnel Sans the rest.
 */
 
-@property --left {
-  syntax: "<angle>";
-  inherits: true;
-  initial-value: 360deg;
-}
-
 :root {
-  --paper: #eef1f3;
-  --sheet: #ffffff;
-  --ink: #000000;
-  --ink-soft: #3b3f45;
-  --ash: #80868e;
-  --rule: #d3d8dc;
-  --red: #c41e2e;
-  --blue: #1a3a8a;
-  --red-wash: #fbeaec;
-  --blue-wash: #e9eef8;
+  color-scheme: dark;
 
-  --font: "Archivo Variable", "Helvetica Neue", Arial, sans-serif;
+  --bg: #000000;
+  --surface: #121212;
+  --surface-2: #1b1b1b;
+  --line: #262626;
+  --line-strong: #3a3a3a;
+  --text: #ffffff;
+  --text-2: #a6a6a6;
+  --text-3: #6f6f6f;
 
-  /* Scale: 1.25, rounded to whole pixels. */
-  --t-xs: 0.8125rem; /* 13 */
-  --t-s: 0.875rem; /* 14 */
-  --t-m: 1rem; /* 16 */
-  --t-l: 1.25rem; /* 20 */
-  --t-xl: 1.5625rem; /* 25 */
-  --t-2xl: 1.9375rem; /* 31 */
-  --t-3xl: 2.4375rem; /* 39 */
+  --coral: #ff7a6b;
+  --coral-deep: #ff5c4a;
+  --coral-wash: #2a1310;
+  --coral-ink: #ffb4aa;
+  --blue: #7b9cff;
+  --blue-wash: #121a33;
 
-  --gap: 1.5rem;
-  --radius-sheet: 4px;
-  --radius-control: 3px;
-  --stripe: 10px;
+  --display: "Funnel Display Variable", "Helvetica Neue", Arial, sans-serif;
+  --sans: "Funnel Sans Variable", "Helvetica Neue", Arial, sans-serif;
+
+  --t-xs: 0.8125rem;
+  --t-s: 0.875rem;
+  --t-m: 1rem;
+  --t-l: 1.25rem;
+  --t-xl: 1.5625rem;
+  --t-2xl: 2rem;
+  --t-3xl: 2.75rem;
+
+  --r-s: 10px;
+  --r-m: 14px;
+  --r-l: 20px;
 }
 
 *,
@@ -58,26 +59,25 @@ html {
 
 body {
   margin: 0;
-  background: var(--paper);
-  color: var(--ink);
-  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
   font-size: var(--t-m);
   line-height: 1.5;
-  font-variation-settings: normal;
   -webkit-font-smoothing: antialiased;
-  font-feature-settings: "tnum" 0;
 }
 
 h1,
 h2,
 h3,
-p {
+p,
+figure {
   margin: 0;
 }
 
 a {
   color: inherit;
-  text-underline-offset: 0.18em;
+  text-underline-offset: 0.2em;
   text-decoration-thickness: 1px;
 }
 
@@ -99,15 +99,30 @@ textarea {
 }
 
 ::selection {
-  background: var(--blue);
-  color: #fff;
+  background: var(--coral);
+  color: #000;
 }
 
+.display {
+  font-family: var(--display);
+}
+
+/* Money: Funnel Display, tabular so countdowns and balances don't jitter. */
 .money {
-  font-stretch: 125%;
-  font-weight: 650;
+  font-family: var(--display);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
+}
+
+.money small,
+.unit {
+  font-family: var(--sans);
+  font-size: 0.45em;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  margin-left: 0.35em;
+  color: var(--text-2);
 }
 
 .num {
@@ -115,7 +130,7 @@ textarea {
 }
 
 .quiet {
-  color: var(--ash);
+  color: var(--text-3);
 }
 
 .visually-hidden {
@@ -134,58 +149,59 @@ textarea {
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  min-height: 2.75rem;
-  padding: 0 1.125rem;
-  border: 1.5px solid var(--ink);
-  border-radius: var(--radius-control);
-  background: var(--ink);
-  color: #fff;
-  font-weight: 600;
+  min-height: 3rem;
+  padding: 0 1.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--text);
+  color: #000;
+  font-weight: 650;
   font-size: var(--t-m);
   text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 120ms ease, transform 120ms ease;
 }
 
 .btn:hover {
-  background: var(--ink-soft);
-  border-color: var(--ink-soft);
+  background: #e6e6e6;
+}
+
+.btn:active {
+  transform: scale(0.98);
 }
 
 .btn:disabled {
-  background: var(--rule);
-  border-color: var(--rule);
-  color: var(--ash);
+  background: var(--surface-2);
+  color: var(--text-3);
   cursor: not-allowed;
+  transform: none;
 }
 
-.btn--line {
+.btn--ghost {
   background: transparent;
-  color: var(--ink);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
 }
 
-.btn--line:hover {
-  background: var(--sheet);
-  border-color: var(--ink);
+.btn--ghost:hover {
+  background: var(--surface-2);
 }
 
-/* The one button that matters. Red ink, like a hand stamp. */
 .btn--undo {
-  background: var(--red);
-  border-color: var(--red);
-  font-stretch: 112%;
+  background: var(--coral);
+  color: #000;
   font-weight: 750;
-  min-width: 7rem;
+  min-width: 7.5rem;
 }
 
 .btn--undo:hover {
-  background: #a3121f;
-  border-color: #a3121f;
+  background: var(--coral-deep);
 }
 
 .btn--small {
-  min-height: 2.125rem;
-  padding: 0 0.75rem;
+  min-height: 2.25rem;
+  padding: 0 1rem;
   font-size: var(--t-s);
 }
 
@@ -193,209 +209,143 @@ textarea {
   background: none;
   border: 0;
   padding: 0;
+  color: inherit;
   text-decoration: underline;
-  text-underline-offset: 0.18em;
+  text-underline-offset: 0.2em;
   cursor: pointer;
 }
 
-/* --------------------------------------------------------------- envelope */
-
-.envelope {
-  position: relative;
-  padding: var(--stripe);
-  border-radius: 6px;
-  background: var(--rule);
-  transition: --left 1s linear;
+.link-button:disabled {
+  color: var(--text-3);
+  cursor: default;
 }
 
-.envelope::before {
-  content: "";
+/* ---------------------------------------------------------------- avatars */
+
+.avatar {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--display);
+  font-weight: 650;
+  font-size: var(--t-xs);
+  letter-spacing: 0.02em;
+}
+
+/* ------------------------------------------------------------ held payment */
+
+/*
+  Money in the air. The ring around the clock drains as the undo window
+  runs out; when it's empty, the payment lands.
+*/
+.held {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 1.25rem;
+  align-items: center;
+  padding: 1.25rem 1.375rem;
+  background: var(--surface);
+  border-radius: var(--r-m);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.held--in {
+  box-shadow: inset 0 0 0 1px var(--line), inset 3px 0 0 var(--blue);
+}
+
+.ring {
+  position: relative;
+  width: 5rem;
+  height: 5rem;
+}
+
+.ring svg {
+  display: block;
+  transform: rotate(-90deg);
+}
+
+.ring__track {
+  stroke: var(--surface-2);
+}
+
+.ring__fill {
+  stroke: var(--coral);
+  transition: stroke-dashoffset 1s linear;
+}
+
+.held--in .ring__fill {
+  stroke: var(--blue);
+}
+
+.ring__time {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
-  background: repeating-linear-gradient(
-    -45deg,
-    var(--red) 0 13px,
-    var(--sheet) 13px 20px,
-    var(--blue) 20px 33px,
-    var(--sheet) 33px 40px
-  );
-  /* Time already spent is cut away clockwise from twelve o'clock. */
-  -webkit-mask: conic-gradient(from 0deg, transparent calc(360deg - var(--left)), #000 0);
-  mask: conic-gradient(from 0deg, transparent calc(360deg - var(--left)), #000 0);
-}
-
-.envelope__body {
-  position: relative;
-  background: var(--sheet);
-  border-radius: 2px;
-  padding: 1.25rem 1.25rem 1.125rem;
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 0.25rem 1rem;
+  place-items: center;
+  font-family: var(--display);
+  font-weight: 650;
+  font-size: var(--t-m);
+  font-variant-numeric: tabular-nums;
 }
 
-.envelope__to {
+.held__who {
   font-size: var(--t-s);
-  color: var(--ink-soft);
+  color: var(--text-2);
 }
 
-.envelope__to strong {
-  color: var(--ink);
+.held__who strong {
+  color: var(--text);
   font-weight: 650;
 }
 
-.envelope__amount {
-  grid-column: 1;
+.held__amount {
   font-size: var(--t-2xl);
   line-height: 1.1;
   margin-top: 0.125rem;
 }
 
-.envelope__amount small {
-  font-size: 0.5em;
-  font-stretch: 100%;
-  font-weight: 600;
-  margin-left: 0.3em;
-  letter-spacing: 0;
-}
-
-.envelope__memo {
-  grid-column: 1;
+.held__memo,
+.held__note {
   font-size: var(--t-s);
-  color: var(--ink-soft);
+  color: var(--text-2);
   overflow-wrap: anywhere;
 }
 
-.envelope__foot {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-top: 0.875rem;
-  padding-top: 0.875rem;
-  border-top: 1px dashed var(--rule);
+.held__note {
+  color: var(--text-3);
 }
 
-.envelope__clock {
-  font-size: var(--t-s);
-  color: var(--ink-soft);
-}
-
-.envelope__clock b {
-  font-variant-numeric: tabular-nums;
-  font-stretch: 112%;
-  font-weight: 700;
-  color: var(--ink);
-  font-size: var(--t-l);
-  margin-left: 0.125rem;
-}
-
-.envelope--incoming .envelope__body {
-  background: #fcfcfd;
-}
-
-.envelope--landed {
-  transition: none;
-}
-
-/* Postage stamp in the corner: shows the hold the sender paid for. */
-.postage {
-  grid-column: 2;
-  grid-row: 1 / span 3;
-  align-self: start;
-  width: 4.25rem;
-  padding: 0.375rem;
-  background: var(--sheet);
-  /* Perforations only in the padding ring; the face itself stays solid. */
-  --perf: radial-gradient(circle at 50% 50%, transparent 2px, #000 2.4px);
-  -webkit-mask:
-    linear-gradient(#000, #000) content-box,
-    var(--perf) -3.5px -3.5px / 7px 7px;
-  mask:
-    linear-gradient(#000, #000) content-box,
-    var(--perf) -3.5px -3.5px / 7px 7px;
-  filter: drop-shadow(0 0 0.5px rgba(0, 0, 0, 0.35));
-}
-
-.postage__inner {
-  border: 1px solid var(--blue);
-  color: var(--blue);
-  text-align: center;
-  padding: 0.375rem 0.125rem 0.3rem;
-  line-height: 1;
-  background: var(--blue-wash);
-}
-
-.postage__value {
-  display: block;
-  font-size: var(--t-xl);
-  font-weight: 750;
-  font-stretch: 75%;
-}
-
-.postage__unit {
-  display: block;
-  font-size: 0.625rem;
-  font-stretch: 75%;
-  font-weight: 600;
-  margin-top: 0.2rem;
-  letter-spacing: 0.02em;
-}
-
-/* ---------------------------------------------------------------- postmark */
-
-.postmark {
-  display: block;
-  color: var(--red);
-  transform: rotate(-11deg);
-  opacity: 0.88;
-  mix-blend-mode: multiply;
-  pointer-events: none;
-}
-
-.postmark--blue {
-  color: var(--blue);
-  transform: rotate(7deg);
-}
-
-.postmark--grey {
-  color: var(--ash);
-  transform: rotate(-4deg);
-}
-
-.postmark text {
-  font-family: var(--font);
-  font-stretch: 75%;
-  font-weight: 700;
-  fill: currentColor;
-}
-
-@keyframes stamp {
-  0% {
-    transform: rotate(-11deg) scale(1.6);
-    opacity: 0;
-  }
-  60% {
-    transform: rotate(-11deg) scale(0.96);
-    opacity: 0.95;
-  }
-  100% {
-    transform: rotate(-11deg) scale(1);
-    opacity: 0.88;
-  }
-}
-
-.postmark--fresh {
-  animation: stamp 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+.held__action {
+  justify-self: end;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .envelope {
+  .ring__fill,
+  .btn {
     transition: none;
   }
-  .postmark--fresh {
-    animation: none;
+}
+
+@media (max-width: 560px) {
+  .held {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 1rem;
+    padding: 1.125rem;
+  }
+  .held__action {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+  }
+  .held__action .btn {
+    width: 100%;
+  }
+  .ring {
+    width: 4.25rem;
+    height: 4.25rem;
   }
 }

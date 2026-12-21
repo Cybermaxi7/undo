@@ -66,7 +66,7 @@ Run the app (see How to run) and press **Try it with test accounts**. It creates
 - **Ada**: sells shoes online; Tunde has never paid her.
 - **Quick Deals NG**: Mum and Ada have both paid it and taken the money back.
 
-A five-step guide at the top of the app walks you through it and ticks each step off as you go: pay the risky seller, take it back, pay someone you trust, let a payment land, and see the other side as Ada. You can also connect a Freighter wallet on testnet instead.
+Pay Quick Deals NG and read the warning, then press Undo. Pay Mum and it lands at once. Pay Ada with the 1-minute window and watch it land. Tap Ada at the top to see a payment arriving, and send one back. You can also connect a Freighter wallet on testnet instead.
 
 ## How to run
 
@@ -113,7 +113,8 @@ Every state change emits an event (`held`, `instant`, `undone`, `delivered`, `re
 
 ## Design notes
 
-- The red-and-blue airmail border only ever appears around money that is still in the air, and it drains clockwise as the window runs out. An undone payment gets a "returned to sender" postmark. Everything else is black ink on paper, set in Archivo.
+- Night: black, white and two colours that mean something. Coral is money you can still take back (the countdown ring, the Undo button, warnings about accounts people pull money back from); blue is trust (trusted contacts, the chosen undo window).
+- Every held payment has a ring around its countdown that drains as the window runs out. Set in Funnel Display and Funnel Sans.
 - Countdowns follow the ledger's close time, not the laptop clock.
 - Test accounts release their own payments when the window closes; wallet users get a button instead, so their wallet is never asked to sign something they didn't start.
 

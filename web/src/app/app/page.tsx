@@ -1,9 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Envelope } from "@/components/Envelope";
-import { Guide, useGuide } from "@/components/Guide";
-import { Postmark } from "@/components/Postmark";
+import { HeldCard } from "@/components/HeldCard";
 import { GetPaid } from "@/components/GetPaid";
 import { SendPanel, type Balances } from "@/components/SendPanel";
 import { Wordmark } from "@/components/Wordmark";
@@ -11,7 +9,7 @@ import { api, IS_PREVIEW, Status, type Payment, type Signer } from "@/lib/api";
 import { forgetCast, loadCast, setUpCast, signerFor, type Person, type SetupStep } from "@/lib/cast";
 import { CONTRACT_ID, EXPLORER, TOKENS, tokenByContract } from "@/lib/config";
 import { loadContacts, saveContact, takePaymentRequest, type Contact, type PaymentRequest } from "@/lib/contacts";
-import { formatAmount, formatBalance, formatWhen, shortAddress } from "@/lib/format";
+import { formatAmount, formatBalance, formatWhen, initials, shortAddress } from "@/lib/format";
 import { connectFreighter } from "@/lib/wallet";
 
 interface Me {
@@ -112,7 +110,7 @@ export default function AppPage() {
               <button className="btn" onClick={startWithCast}>
                 Create the test people
               </button>
-              <button className="btn btn--line" onClick={startWithWallet}>
+              <button className="btn btn--ghost" onClick={startWithWallet}>
                 Use my Freighter wallet
               </button>
             </div>
@@ -196,7 +194,6 @@ function Wallet({
   // Bumped on every refresh that changes payments, so the send panel re-checks the recipient.
   const [version, setVersion] = useState(0);
   const releasing = useRef<Set<number>>(new Set());
-  const guide = useGuide();
   const [tab, setTab] = useState<"send" | "paid">("send");
   const sentToFunding = useRef(false);
 
@@ -206,10 +203,6 @@ function Wallet({
     setTab(next);
     document.getElementById(next === "send" ? "tab-send" : "tab-paid")?.focus();
   }
-  const roleOf = useCallback(
-    (a: string) => cast?.find((p) => p.address === a)?.role,
-    [cast],
-  );
 
   // Contacts: the test people plus anyone this account has saved a name for.
   useEffect(() => setSaved(loadContacts(me.address)), [me.address]);
@@ -308,7 +301,6 @@ function Wallet({
         api
           .release(me.signer, p.id)
           .then((r) => {
-            if (!incoming) guide.mark("landed");
             setNotice({
               kind: "ok",
               text: incoming
@@ -324,7 +316,7 @@ function Wallet({
           });
       }
     }
-  }, [now, heldOut, heldIn, me, refresh, nameOf, guide]);
+  }, [now, heldOut, heldIn, me, refresh, nameOf]);
 
   async function act(
     id: number,
@@ -358,68 +350,192 @@ function Wallet({
     return [...all.values()].sort((a, b) => b.id - a.id);
   }, [out, inc]);
 
+  const primary = (balances?.USDC ?? BigInt(0)) > BigInt(0) || holdsUsdc ? "USDC" : "XLM";
+  const secondary = primary === "USDC" ? "XLM" : "USDC";
+  const meAsPerson = cast?.find((p) => p.address === me.address);
+
   return (
     <>
-      <header className="masthead wrap">
+      <header className="masthead masthead--app wrap">
         <Wordmark />
         <div className="who">
           {cast ? (
-            <label className="who__switch">
-              <span className="quiet">Acting as</span>
-              <select
-                value={me.address}
-                onChange={(e) => {
-                  const p = cast.find((c) => c.address === e.target.value);
-                  if (p) {
-                    if (p.role !== "you") guide.mark("switched");
-                    onSwitch(p);
-                  }
-                }}
-              >
-                {cast.map((p) => (
-                  <option key={p.address} value={p.address}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="who__people" role="radiogroup" aria-label="Acting as">
+              <span className="who__label">Acting as</span>
+              {cast.map((p) => {
+                const on = p.address === me.address;
+                return (
+                  <button
+                    key={p.address}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    className={`who__person${on ? " who__person--on" : ""}`}
+                    onClick={() => onSwitch(p)}
+                    title={p.name}
+                  >
+                    <span className="avatar">{initials(p.name)}</span>
+                    <span className="who__name">{p.name}</span>
+                  </button>
+                );
+              })}
+            </div>
           ) : (
-            <span className="who__addr">{shortAddress(me.address)}</span>
+            <span className="who__addr">
+              <span className="avatar">{me.address.slice(0, 2)}</span>
+              {shortAddress(me.address)}
+            </span>
           )}
-          <span className="who__balances" aria-label="Balances">
-            {TOKENS.map((t) => (
-              <span key={t.code} className="who__balance money num">
-                {balances ? formatBalance(balances[t.code] ?? BigInt(0)) : "…"}
-                <small>{t.code}</small>
-              </span>
-            ))}
-          </span>
           <button className="link-button who__reset" onClick={onReset}>
             {cast ? "Start over" : "Disconnect"}
           </button>
         </div>
       </header>
 
-      {cast ? (
-        guide.hidden ? (
-          <p className="guide-toggle wrap">
-            <button className="link-button" onClick={guide.show}>
-              Show the guide
-            </button>
-          </p>
-        ) : (
-          <Guide done={guide.done} onHide={guide.hide} onReset={guide.reset} />
-        )
-      ) : null}
-
       <main className="desk wrap">
-        <aside className="desk__send">
-          {cast ? (
-            <p className="about">
-              {cast.find((p) => p.address === me.address)?.about}. Switch people at the top to see the
-              other side.
+        <div className="desk__main">
+          <section className="balance" aria-label="Balance">
+            <p className="balance__label">{me.kind === "cast" ? `${me.name}'s balance` : "Your balance"}</p>
+            <p className="balance__main money">
+              {balances ? formatBalance(balances[primary] ?? BigInt(0)) : "…"}
+              <small>{primary}</small>
+            </p>
+            <p className="balance__other">
+              and {balances ? formatBalance(balances[secondary] ?? BigInt(0)) : "…"} {secondary}
+            </p>
+            {meAsPerson ? (
+              <p className="balance__about">
+                {meAsPerson.about}. Tap someone at the top to see their side.
+              </p>
+            ) : null}
+          </section>
+
+          {notice ? (
+            <p className={`notice notice--${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>
+              <span>{notice.text}</span>
+              {notice.hash && !IS_PREVIEW ? (
+                <a href={`${EXPLORER}/tx/${notice.hash}`} target="_blank" rel="noreferrer">
+                  View on Stellar
+                </a>
+              ) : null}
             </p>
           ) : null}
+
+          <section aria-labelledby="air-title" className="board">
+            <h2 id="air-title" className="board__title">
+              In the air
+              {heldOut.length + heldIn.length > 0 ? (
+                <span className="board__count">{heldOut.length + heldIn.length}</span>
+              ) : null}
+            </h2>
+            {heldOut.length === 0 && heldIn.length === 0 ? (
+              <p className="empty">
+                {loaded
+                  ? "Nothing in the air. When you pay someone you haven't trusted, the money waits here, and you can take it back until the timer runs out."
+                  : "Loading…"}
+              </p>
+            ) : (
+              <div className="helds">
+                {heldOut.map((p) => (
+                  <HeldCard
+                    key={p.id}
+                    direction="out"
+                    counterparty={nameOf(p.to)}
+                    amount={p.amount}
+                    unit={unit(p.token)}
+                    memo={p.memo}
+                    createdAt={p.createdAt}
+                    releaseAt={p.releaseAt}
+                    now={now}
+                    status={working.has(p.id) ? "Taking it back…" : undefined}
+                    action={
+                      now < p.releaseAt ? (
+                        <button
+                          className="btn btn--undo"
+                          disabled={working.has(p.id)}
+                          onClick={() =>
+                            act(
+                              p.id,
+                              () => api.undo(me.signer, p.id),
+                              `Undone. ${formatAmount(p.amount)} ${unit(p.token)} is back in your account.`,
+                              true,
+                            )
+                          }
+                        >
+                          Undo
+                        </button>
+                      ) : me.kind === "wallet" ? (
+                        <button
+                          className="btn btn--small btn--ghost"
+                          disabled={working.has(p.id)}
+                          onClick={() => act(p.id, () => api.release(me.signer, p.id), `Delivered to ${nameOf(p.to)}.`)}
+                        >
+                          Deliver now
+                        </button>
+                      ) : null
+                    }
+                  />
+                ))}
+                {heldIn.map((p) => (
+                  <HeldCard
+                    key={p.id}
+                    direction="in"
+                    counterparty={nameOf(p.from)}
+                    amount={p.amount}
+                    unit={unit(p.token)}
+                    memo={p.memo}
+                    createdAt={p.createdAt}
+                    releaseAt={p.releaseAt}
+                    now={now}
+                    status={working.has(p.id) ? "Sending it back…" : undefined}
+                    action={
+                      now < p.releaseAt ? (
+                        <button
+                          className="btn btn--small btn--ghost"
+                          disabled={working.has(p.id)}
+                          onClick={() =>
+                            act(
+                              p.id,
+                              () => api.sendBack(me.signer, p.id),
+                              `Sent back to ${nameOf(p.from)}. Thanks for being honest.`,
+                            )
+                          }
+                        >
+                          Not for me, send it back
+                        </button>
+                      ) : me.kind === "wallet" ? (
+                        <button
+                          className="btn btn--small"
+                          disabled={working.has(p.id)}
+                          onClick={() => act(p.id, () => api.release(me.signer, p.id), "Collected.")}
+                        >
+                          Collect
+                        </button>
+                      ) : null
+                    }
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section aria-labelledby="activity-title" className="board">
+            <h2 id="activity-title" className="board__title">
+              Activity
+            </h2>
+            {settled.length === 0 ? (
+              <p className="empty">{loaded ? "No payments yet." : "Loading…"}</p>
+            ) : (
+              <ul className="activity">
+                {settled.map((p) => (
+                  <ActivityRow key={p.id} p={p} me={me.address} nameOf={nameOf} fresh={stamped.has(p.id)} />
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+
+        <aside className="desk__side">
           <div className="panel">
             <div className="panel__tabs" role="tablist" aria-label="Send money or get paid" onKeyDown={onTabKey}>
               <button
@@ -462,9 +578,6 @@ function Wallet({
                 }}
                 onError={(text) => setNotice({ kind: "error", text })}
                 onSent={async (r) => {
-                  const role = roleOf(r.to);
-                  if (role === "quick") guide.mark("warned");
-                  if (r.instant) guide.mark("instant");
                   setNotice({
                     kind: "ok",
                     text: r.instant
@@ -473,7 +586,7 @@ function Wallet({
                     hash: r.hash,
                   });
                   await refresh();
-                  // On a phone the board sits below the form: bring the new payment into view.
+                  // On a phone the board sits above the form: bring the new payment into view.
                   if (window.matchMedia("(max-width: 960px)").matches) {
                     document.getElementById("air-title")?.scrollIntoView({ behavior: "smooth", block: "start" });
                   }
@@ -481,7 +594,9 @@ function Wallet({
                 onTrustChanged={(c, t, hash) =>
                   setNotice({
                     kind: "ok",
-                    text: t ? `${nameOf(c)} is trusted. Payments to them land instantly.` : `${nameOf(c)} is no longer trusted.`,
+                    text: t
+                      ? `${nameOf(c)} is trusted. Payments to them land instantly.`
+                      : `${nameOf(c)} is no longer trusted.`,
                     hash,
                   })
                 }
@@ -500,135 +615,12 @@ function Wallet({
             </div>
           </div>
         </aside>
-
-        <div className="desk__board">
-          {notice ? (
-            <p className={`notice notice--${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>
-              {notice.text}
-              {notice.hash && !IS_PREVIEW ? (
-                <>
-                  {" "}
-                  <a href={`${EXPLORER}/tx/${notice.hash}`} target="_blank" rel="noreferrer">
-                    See the transaction
-                  </a>
-                </>
-              ) : null}
-            </p>
-          ) : null}
-
-          <section aria-labelledby="air-title" className="board">
-            <h2 id="air-title" className="panel-title">
-              In the air
-            </h2>
-            {heldOut.length === 0 && heldIn.length === 0 ? (
-              <p className="empty">
-                {loaded
-                  ? "Nothing in the air. Payments you send to people you haven't trusted wait here until their window closes."
-                  : "Loading…"}
-              </p>
-            ) : (
-              <div className="envelopes">
-                {heldOut.map((p) => (
-                  <Envelope
-                    key={p.id}
-                    direction="out"
-                    counterparty={nameOf(p.to)}
-                    amount={p.amount}
-                    unit={unit(p.token)}
-                    memo={p.memo}
-                    createdAt={p.createdAt}
-                    releaseAt={p.releaseAt}
-                    now={now}
-                    status={working.has(p.id) ? "Taking it back…" : undefined}
-                    action={
-                      now < p.releaseAt ? (
-                        <button
-                          className="btn btn--undo"
-                          disabled={working.has(p.id)}
-                          onClick={() =>
-                            act(
-                              p.id,
-                              () => api.undo(me.signer, p.id),
-                              `Undone. ${formatAmount(p.amount)} ${unit(p.token)} is back in your account.`,
-                              true,
-                              () => guide.mark("undone"),
-                            )
-                          }
-                        >
-                          Undo
-                        </button>
-                      ) : me.kind === "wallet" ? (
-                        <button
-                          className="btn btn--small btn--line"
-                          disabled={working.has(p.id)}
-                          onClick={() => act(p.id, () => api.release(me.signer, p.id), `Delivered to ${nameOf(p.to)}.`)}
-                        >
-                          Deliver now
-                        </button>
-                      ) : null
-                    }
-                  />
-                ))}
-                {heldIn.map((p) => (
-                  <Envelope
-                    key={p.id}
-                    direction="in"
-                    counterparty={nameOf(p.from)}
-                    amount={p.amount}
-                    unit={unit(p.token)}
-                    memo={p.memo}
-                    createdAt={p.createdAt}
-                    releaseAt={p.releaseAt}
-                    now={now}
-                    status={working.has(p.id) ? "Sending it back…" : undefined}
-                    action={
-                      now < p.releaseAt ? (
-                        <button
-                          className="btn btn--small btn--line"
-                          disabled={working.has(p.id)}
-                          onClick={() =>
-                            act(p.id, () => api.sendBack(me.signer, p.id), `Sent back to ${nameOf(p.from)}. Thanks for being honest.`)
-                          }
-                        >
-                          Not for me, send it back
-                        </button>
-                      ) : me.kind === "wallet" ? (
-                        <button
-                          className="btn btn--small"
-                          disabled={working.has(p.id)}
-                          onClick={() => act(p.id, () => api.release(me.signer, p.id), "Collected.")}
-                        >
-                          Collect
-                        </button>
-                      ) : null
-                    }
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section aria-labelledby="ledger-title" className="board">
-            <h2 id="ledger-title" className="panel-title">
-              Settled
-            </h2>
-            {settled.length === 0 ? (
-              <p className="empty">{loaded ? "Nothing settled yet." : "Loading…"}</p>
-            ) : (
-              <ul className="ledger">
-                {settled.map((p) => (
-                  <LedgerRow key={p.id} p={p} me={me.address} nameOf={nameOf} fresh={stamped.has(p.id)} />
-                ))}
-              </ul>
-            )}
-          </section>
-        </div>
       </main>
     </>
   );
 }
 
-function LedgerRow({
+function ActivityRow({
   p,
   me,
   nameOf,
@@ -643,45 +635,49 @@ function LedgerRow({
   const who = nameOf(outgoing ? p.to : p.from);
   const moved = p.status === Status.Delivered;
   const sign = moved ? (outgoing ? "−" : "+") : "";
+  const code = tokenByContract(p.token)?.code;
 
   let what: string;
+  let tag: string | null = null;
   switch (p.status) {
     case Status.Delivered:
       what = p.instant ? (outgoing ? "Paid instantly, trusted" : "Arrived instantly") : outgoing ? "Delivered" : "Received";
       break;
     case Status.Undone:
       what = outgoing ? "You took it back" : "They took it back";
+      tag = "Undone";
       break;
     case Status.Bounced:
       what = outgoing ? "Couldn't be delivered, came back to you" : "Couldn't reach you, went back";
+      tag = "Returned";
       break;
     case Status.Returned:
       what = outgoing ? "They sent it back" : "You sent it back";
+      tag = "Sent back";
       break;
     default:
       what = "";
   }
 
   return (
-    <li className={`ledger__row ledger__row--${Status[p.status].toLowerCase()}`}>
-      <span className="ledger__when num">{formatWhen(p.settledAt || p.createdAt)}</span>
-      <span className="ledger__who">
-        {outgoing ? "To" : "From"} <strong>{who}</strong>
-        <span className="ledger__what">
-          {what}
-          {p.memo ? <span className="ledger__memo">“{p.memo}”</span> : null}
+    <li className={`activity__row activity__row--${Status[p.status].toLowerCase()}${fresh ? " activity__row--fresh" : ""}`}>
+      <span className="avatar">{initials(who)}</span>
+      <span className="activity__main">
+        <span className="activity__who">
+          {outgoing ? "To " : "From "}
+          <strong>{who}</strong>
+          {tag ? <span className={`tag${p.status === Status.Undone ? " tag--undo" : ""}`}>{tag}</span> : null}
+        </span>
+        <span className="activity__what">
+          {what}, {formatWhen(p.settledAt || p.createdAt)}
+          {p.memo ? <span className="activity__memo">“{p.memo}”</span> : null}
         </span>
       </span>
-      <span className={`ledger__amount money${moved ? "" : " ledger__amount--void"}`}>
+      <span className={`activity__amount money${moved ? (outgoing ? "" : " activity__amount--in") : " activity__amount--void"}`}>
         {sign}
         {formatAmount(p.amount)}
-        <small>{tokenByContract(p.token)?.code}</small>
+        <small>{code}</small>
       </span>
-      {p.status === Status.Undone ? (
-        <span className="ledger__stamp">
-          <Postmark ring="RETURNED TO SENDER" date={new Date((p.settledAt || p.createdAt) * 1000)} size={64} fresh={fresh} />
-        </span>
-      ) : null}
     </li>
   );
 }

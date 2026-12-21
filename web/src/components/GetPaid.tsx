@@ -90,15 +90,15 @@ export function GetPaid({
       </div>
 
       <div className="getpaid__actions">
-        <button type="button" className="btn btn--small btn--line" onClick={() => copy("address")}>
+        <button type="button" className="btn btn--small btn--ghost" onClick={() => copy("address")}>
           {copied === "address" ? "Copied" : "Copy address"}
         </button>
-        <button type="button" className="btn btn--small btn--line" onClick={() => copy("link")}>
+        <button type="button" className="btn btn--small btn--ghost" onClick={() => copy("link")}>
           {copied === "link" ? "Copied" : "Copy payment link"}
         </button>
         <button
           type="button"
-          className="btn btn--small btn--line"
+          className="btn btn--small btn--ghost"
           aria-expanded={showQr}
           onClick={() => setShowQr((v) => !v)}
         >

@@ -59,3 +59,11 @@ export function holdLabel(seconds: number): string {
   if (seconds % 60 === 0) return `${seconds / 60} minute${seconds === 60 ? "" : "s"}`;
   return `${seconds} seconds`;
 }
+
+/** "Quick Deals NG" -> "QD", "Mum" -> "MU", an address -> its first two characters. */
+export function initials(name: string): string {
+  if (/^[GC][A-Z2-7]{3}…/.test(name)) return name.slice(0, 2);
+  const words = name.trim().split(/\s+/);
+  if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase();
+  return name.slice(0, 2).toUpperCase();
+}
