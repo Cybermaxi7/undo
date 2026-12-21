@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Envelope } from "@/components/Envelope";
+import { Guide, useGuide } from "@/components/Guide";
 import { Postmark } from "@/components/Postmark";
 import { SendPanel, type Contact } from "@/components/SendPanel";
 import { Wordmark } from "@/components/Wordmark";
@@ -190,6 +191,11 @@ function Wallet({
   // Bumped on every refresh that changes payments, so the send panel re-checks the recipient.
   const [version, setVersion] = useState(0);
   const releasing = useRef<Set<number>>(new Set());
+  const guide = useGuide();
+  const roleOf = useCallback(
+    (a: string) => cast?.find((p) => p.address === a)?.role,
+    [cast],
+  );
 
   const contacts: Contact[] = useMemo(
     () => (cast ?? []).map((p) => ({ address: p.address, name: p.name })),
@@ -262,6 +268,7 @@ function Wallet({
         api
           .release(me.signer, p.id)
           .then((r) => {
+            if (!incoming) guide.mark("landed");
             setNotice({
               kind: "ok",
               text: incoming
@@ -277,14 +284,21 @@ function Wallet({
           });
       }
     }
-  }, [now, heldOut, heldIn, me, refresh, nameOf]);
+  }, [now, heldOut, heldIn, me, refresh, nameOf, guide]);
 
-  async function act(id: number, run: () => Promise<{ hash: string }>, done: string, stamp = false) {
+  async function act(
+    id: number,
+    run: () => Promise<{ hash: string }>,
+    done: string,
+    stamp = false,
+    after?: () => void,
+  ) {
     setWorking((w) => new Set(w).add(id));
     setNotice(null);
     try {
       const r = await run();
       if (stamp) setStamped((s) => new Set(s).add(id));
+      after?.();
       setNotice({ kind: "ok", text: done, hash: r.hash });
       await refresh();
     } catch (e) {
@@ -316,7 +330,10 @@ function Wallet({
                 value={me.address}
                 onChange={(e) => {
                   const p = cast.find((c) => c.address === e.target.value);
-                  if (p) onSwitch(p);
+                  if (p) {
+                    if (p.role !== "you") guide.mark("switched");
+                    onSwitch(p);
+                  }
                 }}
               >
                 {cast.map((p) => (
@@ -339,6 +356,18 @@ function Wallet({
         </div>
       </header>
 
+      {cast ? (
+        guide.hidden ? (
+          <p className="guide-toggle wrap">
+            <button className="link-button" onClick={guide.show}>
+              Show the guide
+            </button>
+          </p>
+        ) : (
+          <Guide done={guide.done} onHide={guide.hide} onReset={guide.reset} />
+        )
+      ) : null}
+
       <main className="desk wrap">
         <aside className="desk__send">
           {cast ? (
@@ -356,6 +385,9 @@ function Wallet({
             nameOf={nameOf}
             onError={(text) => setNotice({ kind: "error", text })}
             onSent={async (r) => {
+              const role = roleOf(r.to);
+              if (role === "quick") guide.mark("warned");
+              if (r.instant) guide.mark("instant");
               setNotice({
                 kind: "ok",
                 text: r.instant
@@ -423,7 +455,13 @@ function Wallet({
                           className="btn btn--undo"
                           disabled={working.has(p.id)}
                           onClick={() =>
-                            act(p.id, () => api.undo(me.signer, p.id), `Undone. ${formatAmount(p.amount)} XLM is back in your account.`, true)
+                            act(
+                              p.id,
+                              () => api.undo(me.signer, p.id),
+                              `Undone. ${formatAmount(p.amount)} XLM is back in your account.`,
+                              true,
+                              () => guide.mark("undone"),
+                            )
                           }
                         >
                           Undo

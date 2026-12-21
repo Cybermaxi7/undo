@@ -59,7 +59,7 @@ Run the app (see How to run) and press **Try it with test accounts**. It creates
 - **Ada**: sells shoes online; Tunde has never paid her.
 - **Quick Deals NG**: Mum and Ada have both paid it and taken the money back.
 
-Pay Quick Deals and watch the warning, pay Ada with a one-minute window and press Undo, pay Mum and see it land at once. Switch to Ada at the top to see a payment arriving and to send one back. You can also connect a Freighter wallet on testnet instead.
+A five-step guide at the top of the app walks you through it and ticks each step off as you go: pay the risky seller, take it back, pay someone you trust, let a payment land, and see the other side as Ada. You can also connect a Freighter wallet on testnet instead.
 
 ## How to run
 

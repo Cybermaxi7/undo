@@ -544,3 +544,147 @@
     right: 6rem;
   }
 }
+
+/* ------------------------------------------------------------------ guide */
+
+.guide {
+  padding-block: 1.75rem 2rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.guide__head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.guide__count {
+  font-size: var(--t-s);
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.guide__actions {
+  margin-left: auto;
+  display: flex;
+  gap: 1.25rem;
+  font-size: var(--t-s);
+  color: var(--ink-soft);
+}
+
+.guide__steps {
+  list-style: none;
+  margin: 1.25rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1.5rem;
+}
+
+.guide__step {
+  position: relative;
+  padding-top: 2.5rem;
+  color: var(--ink-soft);
+}
+
+/* The same dashed route as the landing page, joining the stops. */
+.guide__step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 0.875rem;
+  left: 2.25rem;
+  right: -1.25rem;
+  border-top: 1.5px dashed var(--rule);
+}
+
+.guide__step--done:not(:last-child)::after {
+  border-top-color: var(--ink);
+}
+
+.guide__num {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1.75rem;
+  height: 1.75rem;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--rule);
+  border-radius: 50%;
+  background: var(--paper);
+  font-weight: 700;
+  font-size: var(--t-xs);
+  color: var(--ash);
+}
+
+.guide__step--next .guide__num {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: #fff;
+}
+
+.guide__step--done .guide__num {
+  border-color: var(--ink);
+  background: var(--ink)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%23fff' stroke-width='1.8'/%3E%3C/svg%3E")
+    center / 0.8rem no-repeat;
+}
+
+.guide__step h3 {
+  font-size: var(--t-m);
+  font-weight: 650;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.guide__step--done h3 {
+  color: var(--ink-soft);
+}
+
+.guide__step p {
+  margin-top: 0.375rem;
+  font-size: var(--t-s);
+  line-height: 1.45;
+}
+
+.guide__step b {
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.guide__step--done p {
+  opacity: 0.6;
+}
+
+.guide-toggle {
+  padding-block: 0.875rem;
+  font-size: var(--t-s);
+  color: var(--ink-soft);
+  border-bottom: 1px solid var(--rule);
+}
+
+@media (max-width: 1100px) {
+  .guide__steps {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+  .guide__step {
+    padding: 0 0 0 2.75rem;
+  }
+  .guide__step:not(:last-child)::after {
+    top: 2.125rem;
+    left: 0.875rem;
+    right: auto;
+    bottom: -1.125rem;
+    border-top: 0;
+    border-left: 1.5px dashed var(--rule);
+  }
+  .guide__step--done:not(:last-child)::after {
+    border-left-color: var(--ink);
+  }
+  .guide__actions {
+    margin-left: 0;
+    width: 100%;
+  }
+}
