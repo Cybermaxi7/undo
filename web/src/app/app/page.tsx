@@ -197,6 +197,15 @@ function Wallet({
   const [version, setVersion] = useState(0);
   const releasing = useRef<Set<number>>(new Set());
   const guide = useGuide();
+  const [tab, setTab] = useState<"send" | "paid">("send");
+  const sentToFunding = useRef(false);
+
+  function onTabKey(e: React.KeyboardEvent) {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const next = tab === "send" ? "paid" : "send";
+    setTab(next);
+    document.getElementById(next === "send" ? "tab-send" : "tab-paid")?.focus();
+  }
   const roleOf = useCallback(
     (a: string) => cast?.find((p) => p.address === a)?.role,
     [cast],
@@ -242,6 +251,10 @@ function Wallet({
         return i;
       });
       setBalances(Object.fromEntries(TOKENS.map((tk, n) => [tk.code, bals[n]])) as Balances);
+      if (bals[0] < BigInt(10_000_000) && !sentToFunding.current) {
+        sentToFunding.current = true;
+        setTab("paid");
+      }
       setHoldsUsdc(h);
       setOffset(t - Date.now() / 1000);
       setLoaded(true);
@@ -396,53 +409,85 @@ function Wallet({
               other side.
             </p>
           ) : null}
-          <SendPanel
-            key={me.address}
-            version={version}
-            me={me.signer}
-            contacts={contacts}
-            balances={balances}
-            prefill={prefill}
-            nameOf={nameOf}
-            onSaveContact={(c) => {
-              setSaved(saveContact(me.address, c));
-              setNotice({ kind: "ok", text: `Saved ${c.name} to your contacts.` });
-            }}
-            onError={(text) => setNotice({ kind: "error", text })}
-            onSent={async (r) => {
-              const role = roleOf(r.to);
-              if (role === "quick") guide.mark("warned");
-              if (r.instant) guide.mark("instant");
-              setNotice({
-                kind: "ok",
-                text: r.instant
-                  ? `${formatAmount(r.amount)} ${r.token.code} sent to ${nameOf(r.to)}. It's already there.`
-                  : `${formatAmount(r.amount)} ${r.token.code} is in the air to ${nameOf(r.to)}. You can still take it back.`,
-                hash: r.hash,
-              });
-              await refresh();
-              // On a phone the board sits below the form: bring the new payment into view.
-              if (window.matchMedia("(max-width: 960px)").matches) {
-                document.getElementById("air-title")?.scrollIntoView({ behavior: "smooth", block: "start" });
-              }
-            }}
-            onTrustChanged={(c, t, hash) =>
-              setNotice({
-                kind: "ok",
-                text: t ? `${nameOf(c)} is trusted. Payments to them land instantly.` : `${nameOf(c)} is no longer trusted.`,
-                hash,
-              })
-            }
-          />
-          <GetPaid
-            key={`paid-${me.address}`}
-            me={me.signer}
-            name={me.kind === "cast" ? me.name : undefined}
-            balances={balances}
-            holdsUsdc={holdsUsdc}
-            onChanged={refresh}
-            onNotice={setNotice}
-          />
+          <div className="panel">
+            <div className="panel__tabs" role="tablist" aria-label="Send money or get paid" onKeyDown={onTabKey}>
+              <button
+                type="button"
+                role="tab"
+                id="tab-send"
+                aria-selected={tab === "send"}
+                aria-controls="pane-send"
+                tabIndex={tab === "send" ? 0 : -1}
+                className="panel__tab"
+                onClick={() => setTab("send")}
+              >
+                Send money
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-paid"
+                aria-selected={tab === "paid"}
+                aria-controls="pane-paid"
+                tabIndex={tab === "paid" ? 0 : -1}
+                className="panel__tab"
+                onClick={() => setTab("paid")}
+              >
+                Get paid
+              </button>
+            </div>
+            <div role="tabpanel" id="pane-send" aria-labelledby="tab-send" hidden={tab !== "send"}>
+              <SendPanel
+                key={me.address}
+                version={version}
+                me={me.signer}
+                contacts={contacts}
+                balances={balances}
+                prefill={prefill}
+                nameOf={nameOf}
+                onSaveContact={(c) => {
+                  setSaved(saveContact(me.address, c));
+                  setNotice({ kind: "ok", text: `Saved ${c.name} to your contacts.` });
+                }}
+                onError={(text) => setNotice({ kind: "error", text })}
+                onSent={async (r) => {
+                  const role = roleOf(r.to);
+                  if (role === "quick") guide.mark("warned");
+                  if (r.instant) guide.mark("instant");
+                  setNotice({
+                    kind: "ok",
+                    text: r.instant
+                      ? `${formatAmount(r.amount)} ${r.token.code} sent to ${nameOf(r.to)}. It's already there.`
+                      : `${formatAmount(r.amount)} ${r.token.code} is in the air to ${nameOf(r.to)}. You can still take it back.`,
+                    hash: r.hash,
+                  });
+                  await refresh();
+                  // On a phone the board sits below the form: bring the new payment into view.
+                  if (window.matchMedia("(max-width: 960px)").matches) {
+                    document.getElementById("air-title")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }
+                }}
+                onTrustChanged={(c, t, hash) =>
+                  setNotice({
+                    kind: "ok",
+                    text: t ? `${nameOf(c)} is trusted. Payments to them land instantly.` : `${nameOf(c)} is no longer trusted.`,
+                    hash,
+                  })
+                }
+              />
+            </div>
+            <div role="tabpanel" id="pane-paid" aria-labelledby="tab-paid" hidden={tab !== "paid"}>
+              <GetPaid
+                key={`paid-${me.address}`}
+                me={me.signer}
+                name={me.kind === "cast" ? me.name : undefined}
+                balances={balances}
+                holdsUsdc={holdsUsdc}
+                onChanged={refresh}
+                onNotice={setNotice}
+              />
+            </div>
+          </div>
         </aside>
 
         <div className="desk__board">

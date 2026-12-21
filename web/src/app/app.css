@@ -337,7 +337,6 @@
   border-radius: var(--radius-sheet);
   color: var(--ink-soft);
   font-size: var(--t-s);
-  max-width: 40rem;
 }
 
 /* ----------------------------------------------------------------- ledger */
@@ -773,9 +772,6 @@
 /* ---------------------------------------------------------------- get paid */
 
 .getpaid {
-  margin-top: 2.5rem;
-  padding-top: 1.75rem;
-  border-top: 1.5px solid var(--ink);
   display: grid;
   gap: 0.875rem;
 }
@@ -855,5 +851,120 @@
   }
   .who__balance {
     font-size: var(--t-m);
+  }
+}
+
+/* ------------------------------------------------------------ left panel */
+
+/* The left side is one sheet of paper with two tabs: Send money / Get paid. */
+.panel {
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sheet);
+}
+
+.panel__tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid var(--rule);
+}
+
+.panel__tab {
+  position: relative;
+  border: 0;
+  background: transparent;
+  padding: 1rem 0.5rem 0.9rem;
+  font-size: var(--t-m);
+  font-weight: 650;
+  color: var(--ash);
+  cursor: pointer;
+}
+
+.panel__tab:hover {
+  color: var(--ink);
+}
+
+.panel__tab[aria-selected="true"] {
+  color: var(--ink);
+}
+
+.panel__tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 1.25rem;
+  right: 1.25rem;
+  bottom: -1px;
+  height: 3px;
+  background: var(--ink);
+}
+
+.panel__tab:focus-visible {
+  outline-offset: -4px;
+}
+
+.panel [role="tabpanel"] {
+  padding: 1.5rem 1.5rem 1.75rem;
+}
+
+/* The tab names the panel, so the panels' own headings are for screen readers only. */
+.panel .send > .panel-title,
+.panel .getpaid > .panel-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.panel .input {
+  background: #fbfcfc;
+}
+
+.panel .person {
+  background: #fbfcfc;
+}
+
+.about {
+  border-bottom: 0;
+  padding-bottom: 0;
+  margin-bottom: 1rem;
+}
+
+@media (max-width: 520px) {
+  .panel [role="tabpanel"] {
+    padding: 1.25rem 1rem 1.5rem;
+  }
+}
+
+.panel .person--on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+.guide__more {
+  display: none;
+  margin-top: 1rem;
+  font-size: var(--t-s);
+  color: var(--ink-soft);
+}
+
+@media (max-width: 640px) {
+  .guide__more {
+    display: inline;
+  }
+  .guide:not(.guide--open) .guide__step:not(.guide__step--next) {
+    display: none;
+  }
+  .guide:not(.guide--open) .guide__step::after {
+    display: none;
+  }
+  .who {
+    flex-wrap: wrap;
+  }
+  .who__balances {
+    order: 3;
+    width: 100%;
   }
 }

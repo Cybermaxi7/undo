@@ -111,9 +111,11 @@ export function Guide({
 }) {
   const next = STEPS.find((s) => !done.includes(s.key))?.key;
   const finished = !next;
+  // On a phone only the current step shows, unless the person opens them all.
+  const [open, setOpen] = useState(false);
 
   return (
-    <section className="guide wrap" aria-labelledby="guide-title">
+    <section className={`guide wrap${open ? " guide--open" : ""}`} aria-labelledby="guide-title">
       <div className="guide__head">
         <h2 id="guide-title" className="panel-title">
           {finished ? "That's everything Undo does" : "Try this first"}
@@ -154,6 +156,9 @@ export function Guide({
           );
         })}
       </ol>
+      <button type="button" className="link-button guide__more" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {open ? "Show only the next step" : `Show all ${STEPS.length} steps`}
+      </button>
     </section>
   );
 }

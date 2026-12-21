@@ -37,7 +37,7 @@ export default function Home() {
                 How it works
               </a>
             </div>
-            <p className="hero__fine">Runs on Stellar. No sign-up, no wallet needed to try it.</p>
+            <p className="hero__fine">Runs on Stellar with USDC or XLM. No sign-up, no wallet needed to try it.</p>
           </div>
           <div className="hero__demo">
             <LandingDemo />
