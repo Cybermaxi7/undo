@@ -478,7 +478,10 @@ fn protected_purchase_pays_seller_after_deadline() {
         &memo(&s.env, ""),
     );
     advance(&s.env, 600);
-    assert_eq!(s.undo.try_dispute(&id), Err(Ok(Error::WindowClosed)));
+    assert_eq!(
+        s.undo.try_dispute(&id, &memo(&s.env, "never came")),
+        Err(Ok(Error::WindowClosed))
+    );
     s.undo.release(&id);
     assert_eq!(s.undo.payment(&id).status, Status::Delivered);
     assert_eq!(s.token.balance(&s.bob), 10_700);
@@ -494,8 +497,11 @@ fn disputed_purchase_is_settled_by_referee() {
     let b = s
         .undo
         .send_protected(&s.alice, &s.bob, &s.token.address, &200, &600, &s.carol, &m);
-    s.undo.dispute(&a);
-    s.undo.dispute(&b);
+    s.undo.dispute(
+        &a,
+        &memo(&s.env, "Paid Monday, no shoes, seller stopped replying"),
+    );
+    s.undo.dispute(&b, &memo(&s.env, "Wrong size"));
     assert_eq!(s.undo.payment(&a).status, Status::Disputed);
     // Disputed money doesn't release on the deadline.
     advance(&s.env, 700);
@@ -526,7 +532,7 @@ fn seller_can_refund_a_purchase_and_referee_must_be_a_third_party() {
     let id = s
         .undo
         .send_protected(&s.alice, &s.bob, &s.token.address, &50, &600, &s.carol, &m);
-    s.undo.dispute(&id);
+    s.undo.dispute(&id, &memo(&s.env, "Changed my mind"));
     s.undo.send_back(&id);
     assert_eq!(s.undo.payment(&id).status, Status::Returned);
     assert_eq!(s.token.balance(&s.alice), 10_000);
@@ -616,4 +622,42 @@ fn allowance_expiry_is_stable_across_nearby_ledgers() {
     });
     assert_eq!(a, b);
     assert!(a > 100_002 + 17_280 - 4096);
+}
+
+#[test]
+fn both_sides_of_a_dispute_are_kept_for_the_referee() {
+    let s = setup();
+    let m = memo(&s.env, "");
+    let id = s
+        .undo
+        .send_protected(&s.alice, &s.bob, &s.token.address, &300, &600, &s.carol, &m);
+    assert_eq!(s.undo.dispute_notes(&id), None);
+    // The seller can't answer before there's a dispute, and notes can't be empty.
+    assert_eq!(
+        s.undo.try_respond(&id, &memo(&s.env, "Sent it")),
+        Err(Ok(Error::NotDisputed))
+    );
+    assert_eq!(s.undo.try_dispute(&id, &m), Err(Ok(Error::BadNote)));
+
+    s.undo.dispute(&id, &memo(&s.env, "No shoes after a week"));
+    assert_eq!(s.env.auths()[0].0, s.alice);
+    let notes = s.undo.dispute_notes(&id).unwrap();
+    assert_eq!(notes.reason, memo(&s.env, "No shoes after a week"));
+    assert_eq!(notes.reply, m);
+
+    advance(&s.env, 30);
+    s.undo
+        .respond(&id, &memo(&s.env, "Sent with GIG, tracking 12345"));
+    assert_eq!(s.env.auths()[0].0, s.bob);
+    let notes = s.undo.dispute_notes(&id).unwrap();
+    assert_eq!(notes.reply, memo(&s.env, "Sent with GIG, tracking 12345"));
+    assert!(notes.replied_at > notes.opened_at);
+
+    s.undo.settle(&id, &true);
+    assert_eq!(
+        s.undo.try_respond(&id, &memo(&s.env, "Too late")),
+        Err(Ok(Error::NotDisputed))
+    );
+    // The notes stay as a record of how it was decided.
+    assert!(s.undo.dispute_notes(&id).is_some());
 }

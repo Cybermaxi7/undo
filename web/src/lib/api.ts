@@ -5,6 +5,7 @@ import {
   Kind,
   RequestStatus,
   Status,
+  type DisputeNotes,
   type MoneyRequest,
   type Payment,
   type Schedule,
@@ -13,7 +14,7 @@ import {
 } from "./stellar";
 
 export { Kind, RequestStatus, Status };
-export type { MoneyRequest, Payment, Schedule, Signer, Standing };
+export type { DisputeNotes, MoneyRequest, Payment, Schedule, Signer, Standing };
 
 type Done = Promise<{ hash: string }>;
 type Made = Promise<{ hash: string; id: number }>;
@@ -55,7 +56,9 @@ export interface Api {
     memo: string,
   ): Made;
   confirm(signer: Signer, id: number): Done;
-  dispute(signer: Signer, id: number): Done;
+  dispute(signer: Signer, id: number, reason: string): Done;
+  respond(signer: Signer, id: number, reply: string): Done;
+  disputeNotes(id: number): Promise<DisputeNotes | null>;
   settle(signer: Signer, id: number, toSeller: boolean): Done;
   refereeing(referee: string): Promise<Payment[]>;
 
@@ -120,6 +123,8 @@ const live: Api = {
   sendProtected: chain.sendProtected,
   confirm: chain.confirm,
   dispute: chain.dispute,
+  respond: chain.respond,
+  disputeNotes: chain.disputeNotes,
   settle: chain.settle,
   refereeing: chain.refereeing,
   setName: chain.setName,
@@ -157,6 +162,7 @@ function preview(): Api {
   const names = new Map<string, string>();
   const requests: MoneyRequest[] = [];
   const schedules: Schedule[] = [];
+  const notes = new Map<number, DisputeNotes>();
   const st = (a: string) => standings.get(a) ?? (standings.set(a, blank()), standings.get(a)!);
   const now = () => Math.floor(Date.now() / 1000);
   const hash = () => Keypair.random().publicKey().slice(1, 65).toLowerCase().padEnd(64, "0");
@@ -342,12 +348,24 @@ function preview(): Api {
       st(p.to).delivered++;
       return { hash: hash() };
     },
-    async dispute(_s, id) {
+    async dispute(_s, id, reason) {
       await wait();
       const p = get(id);
       if (p.status !== Status.Held) throw new chain.TxError("That payment has already been settled.");
       p.status = Status.Disputed;
+      notes.set(id, { reason, openedAt: now(), reply: "", repliedAt: 0 });
       return { hash: hash() };
+    },
+    async respond(_s, id, reply) {
+      await wait();
+      const n = notes.get(id);
+      if (!n || get(id).status !== Status.Disputed) throw new chain.TxError("That purchase isn't disputed.");
+      notes.set(id, { ...n, reply, repliedAt: now() });
+      return { hash: hash() };
+    },
+    async disputeNotes(id) {
+      const n = notes.get(id);
+      return n ? { ...n } : null;
     },
     async settle(_s, id, toSeller) {
       await wait();

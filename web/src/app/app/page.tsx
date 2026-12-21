@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DisputeThread, NoteForm } from "@/components/Dispute";
 import { HeldCard } from "@/components/HeldCard";
 import { GetPaid } from "@/components/GetPaid";
 import { RequestPanel } from "@/components/RequestPanel";
@@ -12,6 +13,7 @@ import {
   Kind,
   RequestStatus,
   Status,
+  type DisputeNotes,
   type MoneyRequest,
   type Payment,
   type Schedule,
@@ -223,6 +225,9 @@ function Wallet({
   const [disputes, setDisputes] = useState<Payment[]>([]);
   const [handles, setHandles] = useState<Record<string, string | null>>({});
   const running = useRef<Set<string>>(new Set());
+  const [notes, setNotes] = useState<Record<number, DisputeNotes | null>>({});
+  // Which held card has its note box open: reporting a problem, or the seller replying.
+  const [writing, setWriting] = useState<{ id: number; kind: "dispute" | "reply" } | null>(null);
 
   function onTabKey(e: React.KeyboardEvent) {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -292,6 +297,12 @@ function Wallet({
         setAsking(rb);
         setSchedules(sc);
         setDisputes(rr.filter((p) => p.status === Status.Disputed));
+        // What each side said, for every purchase in dispute that involves this account.
+        const ids = [...new Set([...o, ...i, ...rr].filter((p) => p.status === Status.Disputed).map((p) => p.id))];
+        if (ids.length) {
+          const found = await Promise.all(ids.map((id) => api.disputeNotes(id).catch(() => null)));
+          setNotes((n) => ({ ...n, ...Object.fromEntries(ids.map((id, k) => [id, found[k]])) }));
+        }
       }
       const sig = (list: Payment[]) => list.map((p) => `${p.id}:${p.status}`).join(",");
       setOut((prev) => {
@@ -329,6 +340,8 @@ function Wallet({
     setAsking([]);
     setSchedules([]);
     setDisputes([]);
+    setNotes({});
+    setWriting(null);
     tick.current = 0;
     refresh();
     const t = setInterval(() => refresh(false), 5000);
@@ -580,7 +593,7 @@ function Wallet({
                         <small>{unit(p.token)}</small>
                       </span>
                       {p.memo ? <span className="activity__memo">“{p.memo}”</span> : null}
-                      <span className="ask__hint">You&apos;re the referee. Hear both sides, then decide where the money goes.</span>
+                      <span className="ask__hint">You&apos;re the referee. Read both sides, then decide where the money goes.</span>
                     </span>
                     <span className="ask__actions">
                       <button
@@ -602,6 +615,9 @@ function Wallet({
                         Pay the seller
                       </button>
                     </span>
+                    <div className="ask__wide">
+                      <DisputeThread notes={notes[p.id]} buyer={nameOf(p.from)} seller={nameOf(p.to)} />
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -628,6 +644,28 @@ function Wallet({
                     key={p.id}
                     protect={p.kind === Kind.Protected}
                     disputed={p.status === Status.Disputed}
+                    extra={
+                      p.status === Status.Disputed ? (
+                        <DisputeThread notes={notes[p.id]} buyer="You" seller={nameOf(p.to)} />
+                      ) : writing?.id === p.id && writing.kind === "dispute" ? (
+                        <NoteForm
+                          label="What went wrong?"
+                          placeholder="e.g. Paid on Monday, nothing has arrived and the seller stopped replying."
+                          submit="Report to Undo Help"
+                          busy={working.has(p.id)}
+                          onCancel={() => setWriting(null)}
+                          onSend={(text) =>
+                            act(
+                              p.id,
+                              () => api.dispute(me.signer, p.id, text),
+                              `Reported. The money stays put until Undo Help decides. ${nameOf(p.to)} can reply.`,
+                              false,
+                              () => setWriting(null),
+                            )
+                          }
+                        />
+                      ) : null
+                    }
                     direction="out"
                     counterparty={nameOf(p.to)}
                     amount={p.amount}
@@ -656,13 +694,8 @@ function Wallet({
                           <button
                             className="btn btn--small btn--ghost"
                             disabled={working.has(p.id)}
-                            onClick={() =>
-                              act(
-                                p.id,
-                                () => api.dispute(me.signer, p.id),
-                                `Reported. The money stays put until Undo Help decides.`,
-                              )
-                            }
+                            aria-expanded={writing?.id === p.id}
+                            onClick={() => setWriting({ id: p.id, kind: "dispute" })}
                           >
                             Report a problem
                           </button>
@@ -699,6 +732,41 @@ function Wallet({
                     key={p.id}
                     protect={p.kind === Kind.Protected}
                     disputed={p.status === Status.Disputed}
+                    extra={
+                      p.status === Status.Disputed ? (
+                        <>
+                          <DisputeThread notes={notes[p.id]} buyer={nameOf(p.from)} seller="You" />
+                          {notes[p.id] && (!notes[p.id]!.reply || (writing?.id === p.id && writing.kind === "reply")) ? (
+                            <NoteForm
+                              key={`reply-${p.id}`}
+                              label="Your side of the story"
+                              placeholder="e.g. Sent with GIG on Tuesday, tracking number 12345."
+                              submit="Send to Undo Help"
+                              initial={notes[p.id]!.reply}
+                              busy={working.has(p.id)}
+                              onCancel={notes[p.id]!.reply ? () => setWriting(null) : undefined}
+                              onSend={(text) =>
+                                act(
+                                  p.id,
+                                  () => api.respond(me.signer, p.id, text),
+                                  "Sent. Undo Help will read both sides before deciding.",
+                                  false,
+                                  () => setWriting(null),
+                                )
+                              }
+                            />
+                          ) : notes[p.id]?.reply ? (
+                            <button
+                              type="button"
+                              className="link-button"
+                              onClick={() => setWriting({ id: p.id, kind: "reply" })}
+                            >
+                              Change my reply
+                            </button>
+                          ) : null}
+                        </>
+                      ) : null
+                    }
                     direction="in"
                     counterparty={nameOf(p.from)}
                     amount={p.amount}

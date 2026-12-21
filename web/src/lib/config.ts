@@ -10,6 +10,18 @@ export const IS_TESTNET = NETWORK_PASSPHRASE === Networks.TESTNET;
 export const RPC_URL =
   process.env.NEXT_PUBLIC_STELLAR_RPC_URL ?? "https://soroban-testnet.stellar.org";
 
+/**
+ * Other public RPC servers to fall back to when the first one stops
+ * answering. On testnet that's Gateway.fm's free public endpoint.
+ */
+export const RPC_FALLBACKS = (
+  process.env.NEXT_PUBLIC_STELLAR_RPC_FALLBACKS ??
+  (NETWORK_PASSPHRASE === Networks.TESTNET ? "https://soroban-rpc.testnet.stellar.gateway.fm" : "")
+)
+  .split(",")
+  .map((u) => u.trim())
+  .filter(Boolean);
+
 export const HORIZON_URL = IS_TESTNET ? "https://horizon-testnet.stellar.org" : "https://horizon.stellar.org";
 
 export const CONTRACT_ID = process.env.NEXT_PUBLIC_UNDO_CONTRACT_ID ?? "";

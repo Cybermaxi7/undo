@@ -1214,3 +1214,106 @@
   color: var(--text);
   text-underline-offset: 3px;
 }
+
+/* --------------------------------------------------------------- disputes */
+
+.held__extra {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.held__extra > * {
+  width: 100%;
+}
+
+.held__extra > .link-button {
+  width: auto;
+}
+
+.note-form {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.note-form > label {
+  font-size: var(--t-s);
+  font-weight: 700;
+}
+
+.note-form__text {
+  min-height: 5.5rem;
+  padding-top: 0.75rem;
+  resize: vertical;
+  font-size: var(--t-m);
+  line-height: 1.4;
+}
+
+.note-form__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.375rem;
+}
+
+.thread {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.thread__note {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: var(--r-s);
+  background: #0a0a0a;
+  box-shadow: inset 3px 0 0 var(--blue);
+}
+
+.thread__note--seller {
+  box-shadow: inset 3px 0 0 var(--text-2);
+}
+
+.thread__note--waiting .thread__text {
+  color: var(--text-3);
+  font-style: italic;
+}
+
+.thread__who {
+  font-size: var(--t-xs);
+  font-weight: 650;
+  color: var(--text-2);
+}
+
+.thread__text {
+  font-size: var(--t-s);
+  overflow-wrap: anywhere;
+}
+
+.ask .thread {
+  margin-top: 0.5rem;
+}
+
+.ask--dispute {
+  align-items: start;
+}
+
+.ask__wide {
+  grid-column: 1 / -1;
+}
+
+.ask__wide .thread {
+  margin-top: 0;
+}
+
+@media (max-width: 560px) {
+  /* Read both sides before the buttons. */
+  .ask--dispute .ask__actions {
+    order: 2;
+  }
+}

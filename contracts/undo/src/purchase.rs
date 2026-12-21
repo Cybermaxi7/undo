@@ -5,22 +5,58 @@
 //! - the deadline passes with no dispute (`release`): the seller is paid,
 //!   so a seller is never held hostage by a buyer who goes quiet;
 //! - the seller refunds (`send_back`);
-//! - the buyer reports a problem before the deadline (`dispute`), and the
-//!   referee chosen at payment time decides who gets it (`settle`).
+//! - the buyer reports a problem before the deadline (`dispute`), saying
+//!   what went wrong; the seller can answer (`respond`); and the referee
+//!   chosen at payment time reads both and decides who gets it (`settle`).
 //!
 //! There is no undo: once a seller can see the money is locked for them,
 //! the buyer can't pull it away on their own.
 
-use soroban_sdk::{contractevent, contractimpl, token, Address, Env, String, Vec};
+use soroban_sdk::{contractevent, contractimpl, contracttype, token, Address, Env, String, Vec};
 
 use crate::{
-    check_basics, deliver, get_payment, get_standing, load_payments, next_counter, pay_out,
+    bump, check_basics, deliver, get_payment, get_standing, load_payments, next_counter, pay_out,
     push_id, record_new, set_payment, set_standing, Error, Key, Kind, Payment, Returned, Status,
     Undo, UndoArgs, UndoClient, MAX_HOLD, MIN_HOLD,
 };
 
 /// Protected purchases can wait up to 30 days for the buyer to confirm.
 pub const MAX_DEADLINE: u64 = 30 * 24 * 60 * 60;
+
+/// Longest dispute note, in bytes.
+pub const MAX_NOTE: u32 = 200;
+
+/// Both sides of a dispute, for the referee to read.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DisputeNotes {
+    /// What the buyer says went wrong.
+    pub reason: String,
+    pub opened_at: u64,
+    /// The seller's answer. Empty until they reply.
+    pub reply: String,
+    pub replied_at: u64,
+}
+
+#[contractevent(topics = ["undo", "responded"])]
+pub struct Responded {
+    #[topic]
+    pub to: Address,
+    pub id: u64,
+}
+
+fn check_note(note: &String) -> Result<(), Error> {
+    if note.is_empty() || note.len() > MAX_NOTE {
+        return Err(Error::BadNote);
+    }
+    Ok(())
+}
+
+fn set_notes(env: &Env, id: u64, notes: &DisputeNotes) {
+    let key = Key::Dispute(id);
+    env.storage().persistent().set(&key, notes);
+    bump(env, &key);
+}
 
 #[contractevent(topics = ["undo", "protected"])]
 pub struct Protected {
@@ -142,9 +178,10 @@ impl Undo {
 
     /// The buyer reports a problem before the deadline. The money stays put
     /// until the referee settles it (or the seller refunds).
-    pub fn dispute(env: Env, id: u64) -> Result<(), Error> {
+    pub fn dispute(env: Env, id: u64, reason: String) -> Result<(), Error> {
         let mut p = get_payment(&env, id)?;
         p.from.require_auth();
+        check_note(&reason)?;
         if p.kind != Kind::Protected {
             return Err(Error::NotProtected);
         }
@@ -156,6 +193,17 @@ impl Undo {
         }
         p.status = Status::Disputed;
         set_payment(&env, &p);
+        let now = env.ledger().timestamp();
+        set_notes(
+            &env,
+            id,
+            &DisputeNotes {
+                reason,
+                opened_at: now,
+                reply: String::from_str(&env, ""),
+                replied_at: 0,
+            },
+        );
         Disputed {
             from: p.from,
             to: p.to,
@@ -163,6 +211,33 @@ impl Undo {
         }
         .publish(&env);
         Ok(())
+    }
+
+    /// The seller answers a dispute, for the referee to read. They can
+    /// change their answer until the referee decides.
+    pub fn respond(env: Env, id: u64, reply: String) -> Result<(), Error> {
+        let p = get_payment(&env, id)?;
+        p.to.require_auth();
+        check_note(&reply)?;
+        if p.status != Status::Disputed {
+            return Err(Error::NotDisputed);
+        }
+        let mut notes = Self::dispute_notes(env.clone(), id).ok_or(Error::NotDisputed)?;
+        notes.reply = reply;
+        notes.replied_at = env.ledger().timestamp();
+        set_notes(&env, id, &notes);
+        Responded { to: p.to, id }.publish(&env);
+        Ok(())
+    }
+
+    /// What each side said about a disputed purchase.
+    pub fn dispute_notes(env: Env, id: u64) -> Option<DisputeNotes> {
+        let key = Key::Dispute(id);
+        let notes = env.storage().persistent().get::<Key, DisputeNotes>(&key);
+        if notes.is_some() {
+            bump(&env, &key);
+        }
+        notes
     }
 
     /// The referee decides a disputed purchase: pay the seller, or refund

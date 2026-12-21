@@ -30,7 +30,7 @@ On top of that:
 ### Everything else a payments app needs, built the same way
 
 - **@usernames.** Claim `@adashoes` once (`set_name`) and people pay you by typing it instead of a 56-character address. Names live in the contract, so every app sees the same ones.
-- **Hold until it arrives (buyer protection).** For buying from a stranger online: `send_protected` holds the money for a deadline you choose (10 minutes to 30 days). The seller can see it's there but can't touch it. Press *I got it* and it's theirs (`confirm`). If nothing arrives, *Report a problem* before the deadline (`dispute`) and a referee you both rely on decides where it goes (`settle`). Say nothing and the seller is paid when the deadline passes. The seller can refund at any time (`send_back`). Refunds count against the seller's standing.
+- **Hold until it arrives (buyer protection).** For buying from a stranger online: `send_protected` holds the money for a deadline you choose (10 minutes to 30 days). The seller can see it's there but can't touch it. Press *I got it* and it's theirs (`confirm`). If nothing arrives, *Report a problem* before the deadline and say what went wrong (`dispute`); the seller can answer, with a tracking number for example (`respond`); and a referee you both rely on reads both sides and decides where it goes (`settle`). The notes are public on chain, so the app reminds people to leave out private details. Say nothing and the seller is paid when the deadline passes. The seller can refund at any time (`send_back`). Refunds count against the seller's standing.
 - **Request money and split bills.** Ask someone for an amount (`request`); they see it under *Needs you* and pay it with the usual undo window (`pay_request`) or decline it. Splitting a bill sends one request per person for their share.
 - **Repeating payments.** Pocket money every week, rent every month: `schedule` sets a token allowance for exactly the total, and each instalment becomes an ordinary held payment you can still undo, sent by anyone who calls `run_schedule` when it's due (the app and the keeper do). `stop_schedule` withdraws the allowance.
 - **Pay in one currency, they get another.** Short on USDC but holding XLM? The app buys exactly the missing USDC on Stellar's built-in exchange (`path_payment_strict_receive`) and then sends, so the recipient still gets dollars.
@@ -131,7 +131,7 @@ To work on the interface with no network at all, `npm run preview` runs the app 
 
 ## Contract
 
-`contracts/undo/src/`, Soroban SDK 30: `lib.rs` (payments, trust, standing), `purchase.rs`, `names.rs`, `requests.rs`, `schedules.rs`, and 21 tests in `test.rs`. Any Stellar Asset Contract token works; the app uses XLM so anyone can try it with Friendbot funds, and USDC or EURC work the same way.
+`contracts/undo/src/`, Soroban SDK 30: `lib.rs` (payments, trust, standing), `purchase.rs`, `names.rs`, `requests.rs`, `schedules.rs`, and 22 tests in `test.rs`. Any Stellar Asset Contract token works; the app uses XLM so anyone can try it with Friendbot funds, and USDC or EURC work the same way.
 
 | Function | Who | What it does |
 |---|---|---|
@@ -144,7 +144,9 @@ To work on the interface with no network at all, `npm run preview` runs the app 
 | `standing(addr)`, `history_with(from, to)`, `is_trusted(owner, contact)` | read | What the app needs for the recipient check |
 | `count()`, `limits()` | read | Total payments, and the allowed hold range |
 | `send_protected(from, to, token, amount, deadline, referee, memo) -> id` | buyer | Holds a purchase until the buyer confirms, the deadline passes, or the referee decides |
-| `confirm(id)`, `dispute(id)` | buyer | Pay the seller now, or freeze the payment for the referee |
+| `confirm(id)`, `dispute(id, reason)` | buyer | Pay the seller now, or freeze the payment for the referee and say what went wrong |
+| `respond(id, reply)` | seller | The seller's side of a dispute, for the referee to read |
+| `dispute_notes(id)` | read | Both sides of a dispute, kept after it's settled |
 | `settle(id, to_seller)` | referee | Decides a disputed purchase |
 | `set_name(owner, name)`, `resolve(name)`, `name_of(addr)` | owner, read | Usernames: 3 to 20 of a–z, 0–9 and _ |
 | `request(requester, payer, token, amount, memo) -> id` | requester | Asks for money |

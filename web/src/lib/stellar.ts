@@ -12,9 +12,95 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
-import { CONTRACT_ID, HORIZON_URL, NETWORK_PASSPHRASE, RPC_URL, type Token } from "./config";
+import { CONTRACT_ID, HORIZON_URL, NETWORK_PASSPHRASE, RPC_FALLBACKS, RPC_URL, type Token } from "./config";
 
-export const server = new rpc.Server(RPC_URL, { allowHttp: RPC_URL.startsWith("http://") });
+/*
+  Public testnet servers can be slow, or on some connections simply never
+  answer. Every server sees the same ledger, so we ask the one that's been
+  answering, and if it hasn't replied within a few seconds we ask the others
+  as well and take whichever answers first. The winner is asked first next
+  time.
+*/
+const RPC_URLS = [RPC_URL, ...RPC_FALLBACKS.filter((u) => u !== RPC_URL)];
+const servers = RPC_URLS.map((url, k) => {
+  const srv = makeServer(url);
+  // Some public servers don't allow the SDK's X-Client-* headers from a
+  // browser, which blocks every request. The fallbacks don't need them.
+  if (k > 0)
+    srv.httpClient.interceptors.request.use((config) => {
+      const headers = (config.headers ?? {}) as Record<string, unknown>;
+      delete headers["X-Client-Name"];
+      delete headers["X-Client-Version"];
+      return config;
+    });
+  return srv;
+});
+let preferred = 0;
+const HEDGE_AFTER_MS = 3_000;
+
+function makeServer(url: string) {
+  // A real timeout: the SDK aborts the request, so a hung connection is
+  // closed instead of blocking the browser's few connections to the server.
+  return new rpc.Server(url, { allowHttp: url.startsWith("http://"), timeout: 15_000 });
+}
+
+function fastest<T>(call: (s: rpc.Server) => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const order = servers.map((_, k) => (preferred + k) % servers.length);
+    let started = 0;
+    let failed = 0;
+    let done = false;
+    let lastError: unknown;
+    const start = () => {
+      if (done || started >= order.length) return;
+      const k = order[started++];
+      call(servers[k]).then(
+        (v) => {
+          if (done) return;
+          done = true;
+          if (k !== preferred) {
+            preferred = k;
+            console.warn(`undo: now asking ${RPC_URLS[k]} first`);
+          }
+          resolve(v);
+        },
+        (e) => {
+          lastError = e;
+          failed++;
+          console.warn(`undo: ${RPC_URLS[k]} failed:`, (e as Error)?.message ?? e);
+          // A real answer ("that's an error") from a server that works is final.
+          if (!isNetworkTrouble(e)) {
+            if (!done) {
+              done = true;
+              reject(e);
+            }
+            return;
+          }
+          if (failed >= order.length && !done) {
+            done = true;
+            reject(lastError);
+          } else start();
+        },
+      );
+    };
+    start();
+    // Too slow? Ask the next one too.
+    const hedge = () => {
+      if (done || started >= order.length) return;
+      start();
+      setTimeout(hedge, HEDGE_AFTER_MS);
+    };
+    setTimeout(hedge, HEDGE_AFTER_MS);
+  });
+}
+
+function isNetworkTrouble(e: unknown): boolean {
+  // A malformed reply (a rate-limit page, a cut-off body) surfaces as a TypeError from the SDK.
+  if (e instanceof TypeError) return true;
+  return /timed out|timeout|network error|failed to fetch|load failed|aborted|ECONN|503|502|504|queue full|too many requests|429|rate limit/i.test(
+    String((e as Error)?.message ?? e),
+  );
+}
 
 /** Anything that can sign a transaction for one account. */
 export interface Signer {
@@ -139,6 +225,7 @@ const CONTRACT_ERRORS: Record<number, string> = {
   17: "Pick at least 1 minute between payments, and at most 120 payments.",
   18: "The next payment in this schedule isn't due yet.",
   19: "This schedule has finished or been stopped.",
+  20: "Write between 1 and 200 characters.",
 };
 
 function explain(raw: string): string {
@@ -161,15 +248,37 @@ const MAX_IN_FLIGHT = 3;
 let inFlight = 0;
 const waiting: (() => void)[] = [];
 
+/**
+ * A request the server never answers would hold its slot for ever and
+ * freeze every read behind it. Give up after a while; the caller retries.
+ */
+const CALL_TIMEOUT_MS = 20_000;
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("Stellar testnet timed out. It may be busy; trying again.")), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
+}
+
 async function gently<T>(run: () => Promise<T>): Promise<T> {
   if (inFlight >= MAX_IN_FLIGHT) await new Promise<void>((r) => waiting.push(r));
   inFlight++;
   try {
     for (let attempt = 0; ; attempt++) {
       try {
-        return await run();
+        return await withTimeout(run(), CALL_TIMEOUT_MS);
       } catch (e) {
-        const busy = /queue full|too many requests|429|503|rate limit/i.test(String((e as Error)?.message ?? e));
+        const busy = /queue full|too many requests|429|503|rate limit|timed out|timeout|network error|failed to fetch/i.test(String((e as Error)?.message ?? e));
         if (!busy || attempt >= 4) throw e;
         await new Promise((r) => setTimeout(r, 500 * 2 ** attempt + Math.random() * 300));
       }
@@ -189,7 +298,7 @@ async function simulate(method: string, args: xdr.ScVal[], contractId = CONTRACT
     .setTimeout(30)
     .build();
   const sim = await gently(async () => {
-    const r = await server.simulateTransaction(tx);
+    const r = await fastest((srv) => srv.simulateTransaction(tx));
     // A busy server can come back as a simulation error too.
     if (rpc.Api.isSimulationError(r) && /queue full/i.test(r.error)) throw new Error(r.error);
     return r;
@@ -200,7 +309,7 @@ async function simulate(method: string, args: xdr.ScVal[], contractId = CONTRACT
 }
 
 async function invokeOnce(signer: Signer, method: string, args: xdr.ScVal[]) {
-  const account = await server.getAccount(signer.address);
+  const account = await fastest((srv) => srv.getAccount(signer.address));
   const built = new TransactionBuilder(account, {
     fee: BASE_FEE,
     networkPassphrase: NETWORK_PASSPHRASE,
@@ -211,18 +320,18 @@ async function invokeOnce(signer: Signer, method: string, args: xdr.ScVal[]) {
 
   let prepared;
   try {
-    prepared = await gently(() => server.prepareTransaction(built));
+    prepared = await gently(() => fastest((srv) => srv.prepareTransaction(built)));
   } catch (e) {
     throw new TxError(explain(String((e as Error).message ?? e)));
   }
 
   const signed = TransactionBuilder.fromXDR(await signer.sign(prepared.toXDR()), NETWORK_PASSPHRASE);
-  const sent = await server.sendTransaction(signed);
-  if (sent.status === "ERROR") {
+  const sent = await fastest((srv) => srv.sendTransaction(signed));
+  if (sent.status === "ERROR" && !(await landedAnyway(sent.hash))) {
     throw new TxError(explain(JSON.stringify(sent.errorResult ?? sent)), sent.hash);
   }
 
-  const done = await server.pollTransaction(sent.hash, { attempts: 30 });
+  const done = await waitFor(sent.hash);
   if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
     // Leave the details in the console for whoever is debugging.
     console.warn(`undo: ${method} failed on chain`, sent.hash, done);
@@ -390,13 +499,13 @@ export async function canHold(token: Token, account: string): Promise<boolean> {
       asset: token.asset.toTrustLineXDRObject(),
     }),
   );
-  const res = await server.getLedgerEntries(key);
+  const res = await withTimeout(fastest((srv) => srv.getLedgerEntries(key)), CALL_TIMEOUT_MS);
   return res.entries.length > 0;
 }
 
 export async function accountExists(account: string): Promise<boolean> {
   try {
-    await server.getAccount(account);
+    await fastest((srv) => srv.getAccount(account));
     return true;
   } catch {
     return false;
@@ -404,13 +513,54 @@ export async function accountExists(account: string): Promise<boolean> {
 }
 
 export async function fund(account: string): Promise<void> {
-  await server.fundAddress(account);
+  await servers[0].fundAddress(account);
+}
+
+let latestClose = 0;
+
+/**
+ * When we ask a second server to submit, it can refuse a transaction the
+ * first one already got into a ledger ("bad sequence"). Check before
+ * reporting a failure that didn't happen.
+ */
+async function landedAnyway(hash: string): Promise<boolean> {
+  for (let i = 0; i < 3; i++) {
+    await new Promise((r) => setTimeout(r, 2500));
+    try {
+      const r = await fastest((srv) => srv.getTransaction(hash));
+      if (r.status === rpc.Api.GetTransactionStatus.SUCCESS) return true;
+      if (r.status === rpc.Api.GetTransactionStatus.FAILED) return false;
+    } catch {
+      /* keep looking */
+    }
+  }
+  return false;
+}
+
+/**
+ * Wait for a submitted transaction to be applied. A transaction is in the
+ * same ledger whichever server we ask, so any server that answers will do.
+ */
+async function waitFor(hash: string) {
+  for (let i = 0; i < 40; i++) {
+    try {
+      const r = await fastest((srv) => srv.getTransaction(hash));
+      if (r.status !== rpc.Api.GetTransactionStatus.NOT_FOUND) return r;
+    } catch (e) {
+      if (!isNetworkTrouble(e)) throw e;
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  throw new TxError("Stellar didn't confirm this transaction in time. Check your activity in a minute.", hash);
 }
 
 /** Current ledger close time, so countdowns follow the chain, not the laptop clock. */
 export async function chainNow(): Promise<number> {
-  const l = await server.getLatestLedger();
-  return l.closeTime ? Number(l.closeTime) : Math.floor(Date.now() / 1000);
+  const l = await withTimeout(fastest((srv) => srv.getLatestLedger()), CALL_TIMEOUT_MS);
+  // Servers can be a few ledgers apart; never let the clock run backwards.
+  const t = l.closeTime ? Number(l.closeTime) : Math.floor(Date.now() / 1000);
+  latestClose = Math.max(latestClose, t);
+  return latestClose;
 }
 
 // ---- writes --------------------------------------------------------------
@@ -456,7 +606,29 @@ export async function sendProtected(
 }
 
 export const confirm = (signer: Signer, id: number) => invoke(signer, "confirm", [u64(id)]);
-export const dispute = (signer: Signer, id: number) => invoke(signer, "dispute", [u64(id)]);
+export const dispute = (signer: Signer, id: number, reason: string) =>
+  invoke(signer, "dispute", [u64(id), nativeToScVal(reason, { type: "string" })]);
+export const respond = (signer: Signer, id: number, reply: string) =>
+  invoke(signer, "respond", [u64(id), nativeToScVal(reply, { type: "string" })]);
+
+export interface DisputeNotes {
+  reason: string;
+  openedAt: number;
+  /** Empty until the seller answers. */
+  reply: string;
+  repliedAt: number;
+}
+
+export async function disputeNotes(id: number): Promise<DisputeNotes | null> {
+  const r = (await simulate("dispute_notes", [u64(id)])) as Record<string, unknown> | null;
+  if (!r) return null;
+  return {
+    reason: String(r.reason ?? ""),
+    openedAt: Number(r.opened_at ?? 0),
+    reply: String(r.reply ?? ""),
+    repliedAt: Number(r.replied_at ?? 0),
+  };
+}
 export const settle = (signer: Signer, id: number, toSeller: boolean) =>
   invoke(signer, "settle", [u64(id), nativeToScVal(toSeller)]);
 
@@ -520,7 +692,7 @@ export const setTrusted = (signer: Signer, contact: string, trusted: boolean) =>
 
 /** Submit ordinary (non-contract) Stellar operations, e.g. a trustline or a swap. */
 async function submitClassic(signer: Signer, ops: xdr.Operation[], memo?: Memo): Promise<{ hash: string }> {
-  const account = await server.getAccount(signer.address);
+  const account = await fastest((srv) => srv.getAccount(signer.address));
   const builder = new TransactionBuilder(account, {
     fee: String(Number(BASE_FEE) * 10),
     networkPassphrase: NETWORK_PASSPHRASE,
@@ -529,9 +701,10 @@ async function submitClassic(signer: Signer, ops: xdr.Operation[], memo?: Memo):
   for (const op of ops) builder.addOperation(op);
   const tx = builder.setTimeout(60).build();
   const signed = TransactionBuilder.fromXDR(await signer.sign(tx.toXDR()), NETWORK_PASSPHRASE);
-  const sent = await server.sendTransaction(signed);
-  if (sent.status === "ERROR") throw new TxError("The network refused this transaction.", sent.hash);
-  const done = await server.pollTransaction(sent.hash, { attempts: 30 });
+  const sent = await fastest((srv) => srv.sendTransaction(signed));
+  if (sent.status === "ERROR" && !(await landedAnyway(sent.hash)))
+    throw new TxError("The network refused this transaction.", sent.hash);
+  const done = await waitFor(sent.hash);
   if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
     throw new TxError("The network rejected this transaction.", sent.hash);
   }

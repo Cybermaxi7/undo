@@ -18,6 +18,7 @@ export function HeldCard({
   status,
   protect = false,
   disputed = false,
+  extra,
 }: {
   direction: "out" | "in";
   counterparty: ReactNode;
@@ -33,6 +34,8 @@ export function HeldCard({
   protect?: boolean;
   /** The buyer reported a problem; the clock no longer matters. */
   disputed?: boolean;
+  /** Anything that needs the card's full width: a note form, the dispute thread. */
+  extra?: ReactNode;
 }) {
   const total = Math.max(1, releaseAt - createdAt);
   const left = Math.max(0, releaseAt - now);
@@ -101,6 +104,7 @@ export function HeldCard({
       </div>
 
       {action ? <div className="held__action">{action}</div> : null}
+      {extra ? <div className="held__extra">{extra}</div> : null}
     </article>
   );
 }

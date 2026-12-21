@@ -447,7 +447,7 @@ export function SendPanel({
             />
             <span className="mode__title">Until it arrives</span>
             <span className="mode__text">
-              {referee ? "For buying things. The seller is paid when you say you got it." : "Needs a referee. Try it with the test people."}
+              {referee ? "For buying things. The seller is paid when you say you got it." : "Needs a referee: someone other than you and the seller. Undo Help plays this part for the test people."}
             </span>
           </label>
         </div>

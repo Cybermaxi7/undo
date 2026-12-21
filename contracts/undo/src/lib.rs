@@ -74,6 +74,8 @@ pub enum Error {
     BadSchedule = 17,
     NotDue = 18,
     ScheduleEnded = 19,
+    /// Dispute notes are 1 to 200 characters.
+    BadNote = 20,
 }
 
 #[contracttype]
@@ -177,6 +179,7 @@ pub(crate) enum Key {
     SchedulesBy(Address),
     // purchase.rs
     Refereeing(Address),
+    Dispute(u64),
 }
 
 #[contractevent(topics = ["undo", "held"])]
