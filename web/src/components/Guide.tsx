@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 export type Step = "warned" | "undone" | "instant" | "landed" | "switched";
 
@@ -64,16 +64,16 @@ interface Saved {
 
 /** Progress through the guide, kept in this browser. */
 export function useGuide() {
-  const [state, setState] = useState<Saved>({ done: [], hidden: false });
-
-  useEffect(() => {
+  // Read saved progress up front, so nothing can be marked against an empty
+  // list and then saved over the real one.
+  const [state, setState] = useState<Saved>(() => {
     try {
-      const raw = localStorage.getItem(KEY);
-      if (raw) setState(JSON.parse(raw) as Saved);
+      const raw = typeof window === "undefined" ? null : localStorage.getItem(KEY);
+      return raw ? (JSON.parse(raw) as Saved) : { done: [], hidden: false };
     } catch {
-      /* start fresh */
+      return { done: [], hidden: false };
     }
-  }, []);
+  });
 
   const save = useCallback((next: (s: Saved) => Saved) => {
     setState((s) => {
