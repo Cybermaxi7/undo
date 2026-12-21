@@ -69,6 +69,15 @@ export function SendPanel({
   const [check, setCheck] = useState<Check | null>(null);
   const [busy, setBusy] = useState<"send" | "trust" | null>(null);
 
+  // A payment link or QR code can arrive after the form is on screen.
+  useEffect(() => {
+    if (!prefill) return;
+    setTo(prefill.to);
+    if (prefill.amount) setAmount(prefill.amount);
+    if (prefill.token === "XLM" || prefill.token === "USDC") setCode(prefill.token);
+    if (prefill.name) setSaveName(prefill.name);
+  }, [prefill]);
+
   // Default to dollars when the account has any, otherwise lumens.
   const usdcBalance = balances?.USDC ?? BigInt(0);
   const tokenCode: Token["code"] = code ?? (usdcBalance > BigInt(0) ? "USDC" : "XLM");

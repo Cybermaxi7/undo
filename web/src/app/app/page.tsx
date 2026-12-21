@@ -214,7 +214,14 @@ function Wallet({
   // Contacts: the test people plus anyone this account has saved a name for.
   useEffect(() => setSaved(loadContacts(me.address)), [me.address]);
   // A payment link or QR code opened the app: fill in the send form.
-  useEffect(() => setPrefill(takePaymentRequest()), []);
+  useEffect(() => {
+    const req = takePaymentRequest();
+    setPrefill(req);
+    if (req) {
+      sentToFunding.current = true;
+      setTab("send");
+    }
+  }, []);
 
   const contacts: Contact[] = useMemo(() => {
     const people = (cast ?? []).map((p) => ({ address: p.address, name: p.name }));
@@ -227,9 +234,13 @@ function Wallet({
   const nameOf = useCallback(
     (a: string) => {
       if (a === me.address) return me.kind === "wallet" ? "You" : me.name;
-      return contacts.find((c) => c.address === a)?.name ?? shortAddress(a);
+      const known = contacts.find((c) => c.address === a)?.name;
+      if (known) return known;
+      // A payment link can carry the name its owner goes by.
+      if (prefill?.to === a && prefill.name) return prefill.name;
+      return shortAddress(a);
     },
-    [contacts, me],
+    [contacts, me, prefill],
   );
 
   const refresh = useCallback(async () => {

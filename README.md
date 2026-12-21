@@ -22,6 +22,8 @@ The fix people actually understand is the one Gmail gave email: a few seconds, o
 
 On top of that:
 
+- **Dollars, not just lumens.** Undo works with any Stellar Asset Contract token. The app offers USDC and XLM, checks that the recipient has turned USDC on before you send, and if a held payment still can't be delivered, the contract sends it back to you instead of leaving it stuck.
+- **Contacts, links and QR codes.** Stellar only knows addresses, so Undo keeps an address book in your browser: paste an address once, give it a name. Your own address can be copied, shared as a payment link, or shown as a QR code that opens Undo with it filled in.
 - **Trusted contacts skip the wait.** `set_trusted(owner, contact)` makes payments from `owner` to `contact` land instantly. Trust is one-way and only the owner can set it.
 - **Undos become warnings.** The contract keeps a `Standing` for every account: how many distinct people have paid it, and how many distinct people took money back. Before you pay, the app shows it: *"2 of the 2 people who paid this account took their money back."* An account that honestly sends back money that wasn't meant for it builds a positive record (`returned`).
 
@@ -31,24 +33,29 @@ Nobody, including us, can move held money anywhere except back to the sender or 
 
 | | |
 |---|---|
-| Contract | `CCJMGDNCNYFC44SF2F6EOLEEJCJRASQRA24ELVPNROPLFFZW3I6VRI7R` ([explorer](https://stellar.expert/explorer/testnet/contract/CCJMGDNCNYFC44SF2F6EOLEEJCJRASQRA24ELVPNROPLFFZW3I6VRI7R)) |
-| Wasm hash | `5fdc717619d4b9314dc32a7b27e7ea73ecbcb8a422fc15d53a9a96b92c78be60` ([upload tx](https://stellar.expert/explorer/testnet/tx/0f136332f3f1674a353bddffbf8614091cb90aa40dbe07b2632b7c0b2b12a358)) |
-| Deploy transaction | [`87bd2284…db0e1e3`](https://stellar.expert/explorer/testnet/tx/87bd228419c236071afb22c49c9bd77123d8b76d33ce978b0be7c2819db0e1e3) |
+| Contract | `CBZQHKH36WNII7BO5N36NVYXH53T3YILSMRZOUHVBR2ZABYCMOAMBLGU` ([explorer](https://stellar.expert/explorer/testnet/contract/CBZQHKH36WNII7BO5N36NVYXH53T3YILSMRZOUHVBR2ZABYCMOAMBLGU)) |
+| Wasm hash | `4bbf759fd9ce8d87084644cad757ed4b68e110c9fdd4a05c05f99283f613b817` ([upload tx](https://stellar.expert/explorer/testnet/tx/2f623bdb0d47b446bbbd436fef1d8f35a5e838a349513c1ed955f2a91cd13752)) |
+| Deploy transaction | [`7a9a903a…e16a5b`](https://stellar.expert/explorer/testnet/tx/7a9a903a0d82cd376b06ee6d96296aa12fe846a698057820b38cb07881e16a5b) |
+| Tokens | XLM and Circle's test USDC, through their Stellar Asset Contracts |
 
 Real transactions from a run of the demo on testnet:
 
 | What happened | Transaction |
 |---|---|
-| Tunde marks Mum as trusted (`set_trusted`) | [`df094482…b53805`](https://stellar.expert/explorer/testnet/tx/df094482c2ac450c9e5ffe3e2962859405fed2a31fa464801bcae3b29db53805) |
-| Ada pays Quick Deals NG, held for 10 minutes (`send`) | [`2afa0a15…2315b1`](https://stellar.expert/explorer/testnet/tx/2afa0a156baba27132342276c291b6e9379e68eea78b9dbc5f4e4d8d602315b1) |
-| Ada takes it back (`undo`) | [`4cfcef80…4064f0`](https://stellar.expert/explorer/testnet/tx/4cfcef806018db8a8f7160f7493c943bbb3321f587d859e0ec4d4acd304064f0) |
-| Tunde pays Quick Deals NG 40 XLM despite the warning, held (`send`) | [`aeb81d24…a90ca9`](https://stellar.expert/explorer/testnet/tx/aeb81d24ac6de681f3ed623610dadc56c2d72320f0c2cc457995364016a90ca9) |
-| Tunde presses Undo, 40 XLM comes home (`undo`) | [`c17e3502…ee2139`](https://stellar.expert/explorer/testnet/tx/c17e3502268e185d2ddee850447197df9a6a2c410d75e70794b6e00e95ee2139) |
-| Tunde pays Mum 75 XLM, lands instantly because she is trusted (`send`) | [`2f5eb635…4e78f4`](https://stellar.expert/explorer/testnet/tx/2f5eb6355f026487f1f61f71d475427e0f17321c581897de28e00213a54e78f4) |
-| Tunde pays Ada 120.50 XLM with a 1-minute window (`send`) | [`3610149f…81cf89`](https://stellar.expert/explorer/testnet/tx/3610149f3a72566da72cdbfa838e396e8db0dec62e2e777d8f5c1f8dcb81cf89) |
-| Window closes, payment released to Ada (`release`) | [`f991b30a…7f5a43`](https://stellar.expert/explorer/testnet/tx/f991b30a6a545268f9f160b45e841513a1993c9a9603ca0776275b4efd7f5a43) |
-| Tunde pays Ada 15 XLM, held (`send`) | [`6e7c33bd…962d6d`](https://stellar.expert/explorer/testnet/tx/6e7c33bdf6ef26b317f98603ac9ccbacbfa8c30c6c66e51677c13e7da4962d6d) |
-| Ada says "not for me" and sends it back (`send_back`) | [`87554d31…5f581d`](https://stellar.expert/explorer/testnet/tx/87554d310395b0d8432892f116ecfcb5d7ac2e877ddb6f09f3b0e6865c5f581d) |
+| Tunde turns on USDC (`change_trust`) | [`b74486f1…01fdc3`](https://stellar.expert/explorer/testnet/tx/b74486f1b362d5be9880e2021801feb141bf4b5f10e57bde519636b26301fdc3) |
+| Tunde swaps test XLM for test USDC on the Stellar exchange (`path_payment_strict_send`) | [`d2d175d2…79f20f`](https://stellar.expert/explorer/testnet/tx/d2d175d24065b603f56571cab3273a0d27c807703aa167b65d38f6f05679f20f) |
+| Tunde marks Mum as trusted (`set_trusted`) | [`6a66af82…fd575e`](https://stellar.expert/explorer/testnet/tx/6a66af827e3a820a93f4ca2aa8c15eb47a1fca90b068c22572e0587928fd575e) |
+| Mum pays Quick Deals NG 25 USDC, held (`send`) | [`2e5e2d92…336f25`](https://stellar.expert/explorer/testnet/tx/2e5e2d9284147f26f0e502ac59cc25dd7db221e9d6ce157a8bac65b191336f25) |
+| Mum takes it back (`undo`) | [`4edd60ec…8a75f4`](https://stellar.expert/explorer/testnet/tx/4edd60ecfb68ce5fea4311301adca372e6002c1422b420ae5f445929b48a75f4) |
+| Ada pays Quick Deals NG 25 USDC, held (`send`) | [`87d91dbe…d5ad73`](https://stellar.expert/explorer/testnet/tx/87d91dbe8ccf292d4133315c5cf0e33a568f1ca08c88f73330db5570f1d5ad73) |
+| Ada takes it back (`undo`) | [`38e1fab1…a9f989`](https://stellar.expert/explorer/testnet/tx/38e1fab1fc58cab4a9dda4b0b1986c5fb0c52a8671b1a8ff4670b4781ca9f989) |
+| Tunde pays Quick Deals NG 40 USDC despite the warning, held (`send`) | [`2ad50495…a19482`](https://stellar.expert/explorer/testnet/tx/2ad50495d49066b271af9636a7ea319c402a419b78d1289072605dd682a19482) |
+| Tunde presses Undo, the 40 USDC comes home (`undo`) | [`80b16f5e…803b45`](https://stellar.expert/explorer/testnet/tx/80b16f5e6c4212d7cfcee0219e40f7a9e7bb55e0c4582127f40b637f58803b45) |
+| Tunde pays Mum 20 USDC, lands instantly because she is trusted (`send`) | [`3b6d145f…603d84`](https://stellar.expert/explorer/testnet/tx/3b6d145fa858072d1fd130bb0a34874aee9709fce2adf9b1db47922b12603d84) |
+| Tunde pays Ada 120.50 USDC with a 1-minute window (`send`) | [`fbf44659…d91120`](https://stellar.expert/explorer/testnet/tx/fbf446593a94eb3bd726a3580333f91d974bf31c93c968646fb23a1111d91120) |
+| Window closes, the 120.50 USDC is released to Ada (`release`) | [`3c01447b…be2a34`](https://stellar.expert/explorer/testnet/tx/3c01447bc7d1c095520e264dc0943caa9ad3aeaea8987150901c011c7fbe2a34) |
+| Tunde pays Ada 15 USDC, held (`send`) | [`5e2a53d1…67463e`](https://stellar.expert/explorer/testnet/tx/5e2a53d1ea95a623d0cf20f98422891fdfaf2b16e5c831782cf89a709167463e) |
+| Ada says "not for me" and sends it back (`send_back`) | [`5461792e…3b3f6d`](https://stellar.expert/explorer/testnet/tx/5461792e005ee218558f62dc91c496754c9864be8d8e8e8e696b6a98903b3f6d) |
 
 ## Try it
 
@@ -96,13 +103,13 @@ To work on the interface with no network at all, `npm run preview` runs the app 
 | `send(from, to, token, amount, hold, memo) -> id` | sender | Pays instantly if `to` is trusted, otherwise holds for `hold` seconds (30s to 7 days) |
 | `undo(id)` | sender | Takes a held payment back while the window is open |
 | `send_back(id)` | recipient | Refuses a held payment and returns it to the sender |
-| `release(id)` | anyone | Delivers a held payment once its window has closed |
+| `release(id)` | anyone | Delivers a held payment once its window has closed. If the recipient can't hold the token, it goes back to the sender (`Bounced`) |
 | `set_trusted(owner, contact, bool)` | owner | Adds or removes a trusted contact |
 | `payment(id)`, `outgoing(addr)`, `incoming(addr)` | read | Payment details and the last 50 payments per account |
 | `standing(addr)`, `history_with(from, to)`, `is_trusted(owner, contact)` | read | What the app needs for the recipient check |
 | `count()`, `limits()` | read | Total payments, and the allowed hold range |
 
-Every state change emits an event (`held`, `instant`, `undone`, `delivered`, `returned`, `trust`) so indexers and wallets can follow along.
+Every state change emits an event (`held`, `instant`, `undone`, `delivered`, `returned`, `bounced`, `trust`) so indexers and wallets can follow along.
 
 ## Design notes
 
@@ -114,6 +121,7 @@ Every state change emits an event (`held`, `instant`, `undone`, `delivered`, `re
 
 - **Standing can be gamed by someone willing to pay fees**, by sending and undoing from many fresh accounts to smear an account. A production version would weight undos by amount and by the sender's own age and history. It is a warning, not a verdict.
 - An undo window protects the sender, so the recipient waits. That's the trade, and why trusted contacts exist.
+- Contacts live in the browser you saved them in. Moving them between devices is future work.
 - This is a testnet prototype and hasn't been audited.
 
 ## License
