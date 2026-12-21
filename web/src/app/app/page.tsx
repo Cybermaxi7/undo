@@ -4,11 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Envelope } from "@/components/Envelope";
 import { Guide, useGuide } from "@/components/Guide";
 import { Postmark } from "@/components/Postmark";
-import { SendPanel, type Contact } from "@/components/SendPanel";
+import { GetPaid } from "@/components/GetPaid";
+import { SendPanel, type Balances } from "@/components/SendPanel";
 import { Wordmark } from "@/components/Wordmark";
 import { api, IS_PREVIEW, Status, type Payment, type Signer } from "@/lib/api";
 import { forgetCast, loadCast, setUpCast, signerFor, type Person, type SetupStep } from "@/lib/cast";
-import { CONTRACT_ID, EXPLORER } from "@/lib/config";
+import { CONTRACT_ID, EXPLORER, TOKENS, tokenByContract } from "@/lib/config";
+import { loadContacts, saveContact, takePaymentRequest, type Contact, type PaymentRequest } from "@/lib/contacts";
 import { formatAmount, formatBalance, formatWhen, shortAddress } from "@/lib/format";
 import { connectFreighter } from "@/lib/wallet";
 
@@ -181,7 +183,10 @@ function Wallet({
 }) {
   const [out, setOut] = useState<Payment[]>([]);
   const [inc, setInc] = useState<Payment[]>([]);
-  const [balance, setBalance] = useState<bigint | null>(null);
+  const [balances, setBalances] = useState<Balances | null>(null);
+  const [holdsUsdc, setHoldsUsdc] = useState<boolean | null>(null);
+  const [saved, setSaved] = useState<Contact[]>([]);
+  const [prefill, setPrefill] = useState<PaymentRequest | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [offset, setOffset] = useState(0);
   const [now, setNow] = useState(() => Date.now() / 1000);
@@ -197,10 +202,18 @@ function Wallet({
     [cast],
   );
 
-  const contacts: Contact[] = useMemo(
-    () => (cast ?? []).map((p) => ({ address: p.address, name: p.name })),
-    [cast],
-  );
+  // Contacts: the test people plus anyone this account has saved a name for.
+  useEffect(() => setSaved(loadContacts(me.address)), [me.address]);
+  // A payment link or QR code opened the app: fill in the send form.
+  useEffect(() => setPrefill(takePaymentRequest()), []);
+
+  const contacts: Contact[] = useMemo(() => {
+    const people = (cast ?? []).map((p) => ({ address: p.address, name: p.name }));
+    const extra = saved.filter((c) => !people.some((p) => p.address === c.address));
+    return [...people, ...extra];
+  }, [cast, saved]);
+
+  const unit = (contract: string) => tokenByContract(contract)?.code ?? "";
 
   const nameOf = useCallback(
     (a: string) => {
@@ -212,11 +225,12 @@ function Wallet({
 
   const refresh = useCallback(async () => {
     try {
-      const [o, i, b, t] = await Promise.all([
+      const [o, i, t, h, ...bals] = await Promise.all([
         api.outgoing(me.address),
         api.incoming(me.address),
-        api.xlmBalance(me.address),
         api.chainNow(),
+        api.canHold(TOKENS[1], me.address),
+        ...TOKENS.map((tk) => api.balance(tk, me.address)),
       ]);
       const sig = (list: Payment[]) => list.map((p) => `${p.id}:${p.status}`).join(",");
       setOut((prev) => {
@@ -227,7 +241,8 @@ function Wallet({
         if (sig(prev) !== sig(i)) setVersion((v) => v + 1);
         return i;
       });
-      setBalance(b);
+      setBalances(Object.fromEntries(TOKENS.map((tk, n) => [tk.code, bals[n]])) as Balances);
+      setHoldsUsdc(h);
       setOffset(t - Date.now() / 1000);
       setLoaded(true);
     } catch (e) {
@@ -239,7 +254,8 @@ function Wallet({
   useEffect(() => {
     setOut([]);
     setInc([]);
-    setBalance(null);
+    setBalances(null);
+    setHoldsUsdc(null);
     setLoaded(false);
     setNotice(null);
     setStamped(new Set());
@@ -272,8 +288,8 @@ function Wallet({
             setNotice({
               kind: "ok",
               text: incoming
-                ? `${formatAmount(p.amount)} XLM from ${nameOf(p.from)} has landed in your account.`
-                : `The window closed. ${formatAmount(p.amount)} XLM has landed with ${nameOf(p.to)}.`,
+                ? `${formatAmount(p.amount)} ${unit(p.token)} from ${nameOf(p.from)} has landed in your account.`
+                : `The window closed. ${formatAmount(p.amount)} ${unit(p.token)} has landed with ${nameOf(p.to)}.`,
               hash: r.hash,
             });
             return refresh();
@@ -346,9 +362,13 @@ function Wallet({
           ) : (
             <span className="who__addr">{shortAddress(me.address)}</span>
           )}
-          <span className="who__balance money num" aria-label="Balance">
-            {balance === null ? "…" : formatBalance(balance)}
-            <small>XLM</small>
+          <span className="who__balances" aria-label="Balances">
+            {TOKENS.map((t) => (
+              <span key={t.code} className="who__balance money num">
+                {balances ? formatBalance(balances[t.code] ?? BigInt(0)) : "…"}
+                <small>{t.code}</small>
+              </span>
+            ))}
           </span>
           <button className="link-button who__reset" onClick={onReset}>
             {cast ? "Start over" : "Disconnect"}
@@ -381,8 +401,13 @@ function Wallet({
             version={version}
             me={me.signer}
             contacts={contacts}
-            balance={balance}
+            balances={balances}
+            prefill={prefill}
             nameOf={nameOf}
+            onSaveContact={(c) => {
+              setSaved(saveContact(me.address, c));
+              setNotice({ kind: "ok", text: `Saved ${c.name} to your contacts.` });
+            }}
             onError={(text) => setNotice({ kind: "error", text })}
             onSent={async (r) => {
               const role = roleOf(r.to);
@@ -391,8 +416,8 @@ function Wallet({
               setNotice({
                 kind: "ok",
                 text: r.instant
-                  ? `${formatAmount(r.amount)} XLM sent to ${nameOf(r.to)}. It's already there.`
-                  : `${formatAmount(r.amount)} XLM is in the air to ${nameOf(r.to)}. You can still take it back.`,
+                  ? `${formatAmount(r.amount)} ${r.token.code} sent to ${nameOf(r.to)}. It's already there.`
+                  : `${formatAmount(r.amount)} ${r.token.code} is in the air to ${nameOf(r.to)}. You can still take it back.`,
                 hash: r.hash,
               });
               await refresh();
@@ -408,6 +433,15 @@ function Wallet({
                 hash,
               })
             }
+          />
+          <GetPaid
+            key={`paid-${me.address}`}
+            me={me.signer}
+            name={me.kind === "cast" ? me.name : undefined}
+            balances={balances}
+            holdsUsdc={holdsUsdc}
+            onChanged={refresh}
+            onNotice={setNotice}
           />
         </aside>
 
@@ -444,6 +478,7 @@ function Wallet({
                     direction="out"
                     counterparty={nameOf(p.to)}
                     amount={p.amount}
+                    unit={unit(p.token)}
                     memo={p.memo}
                     createdAt={p.createdAt}
                     releaseAt={p.releaseAt}
@@ -458,7 +493,7 @@ function Wallet({
                             act(
                               p.id,
                               () => api.undo(me.signer, p.id),
-                              `Undone. ${formatAmount(p.amount)} XLM is back in your account.`,
+                              `Undone. ${formatAmount(p.amount)} ${unit(p.token)} is back in your account.`,
                               true,
                               () => guide.mark("undone"),
                             )
@@ -484,6 +519,7 @@ function Wallet({
                     direction="in"
                     counterparty={nameOf(p.from)}
                     amount={p.amount}
+                    unit={unit(p.token)}
                     memo={p.memo}
                     createdAt={p.createdAt}
                     releaseAt={p.releaseAt}
@@ -560,6 +596,9 @@ function LedgerRow({
     case Status.Undone:
       what = outgoing ? "You took it back" : "They took it back";
       break;
+    case Status.Bounced:
+      what = outgoing ? "Couldn't be delivered, came back to you" : "Couldn't reach you, went back";
+      break;
     case Status.Returned:
       what = outgoing ? "They sent it back" : "You sent it back";
       break;
@@ -580,6 +619,7 @@ function LedgerRow({
       <span className={`ledger__amount money${moved ? "" : " ledger__amount--void"}`}>
         {sign}
         {formatAmount(p.amount)}
+        <small>{tokenByContract(p.token)?.code}</small>
       </span>
       {p.status === Status.Undone ? (
         <span className="ledger__stamp">

@@ -68,8 +68,7 @@
 }
 
 .desk__send {
-  position: sticky;
-  top: 1.5rem;
+  min-width: 0;
 }
 
 .about {
@@ -686,5 +685,175 @@
   .guide__actions {
     margin-left: 0;
     width: 100%;
+  }
+}
+
+/* --------------------------------------------------------------- balances */
+
+.who__balances {
+  display: flex;
+  align-items: baseline;
+  gap: 1.25rem;
+}
+
+.ledger__amount small {
+  font-size: 0.55em;
+  font-stretch: 100%;
+  font-weight: 600;
+  margin-left: 0.3em;
+  letter-spacing: 0;
+  color: var(--ink-soft);
+}
+
+/* ----------------------------------------------------------- token picker */
+
+.field__label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.field__label-row label {
+  font-weight: 600;
+  font-size: var(--t-s);
+}
+
+.tokens {
+  display: inline-flex;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  padding: 2px;
+  background: var(--sheet);
+}
+
+.token {
+  border: 0;
+  background: transparent;
+  border-radius: 999px;
+  padding: 0.2rem 0.75rem;
+  font-size: var(--t-xs);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.token--on {
+  background: var(--ink);
+  color: #fff;
+}
+
+/* ------------------------------------------------------------ save contact */
+
+.save-contact {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: -0.5rem;
+}
+
+.save-contact label {
+  font-size: var(--t-xs);
+  color: var(--ink-soft);
+}
+
+.save-contact__row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.save-contact__row .input {
+  min-height: 2.25rem;
+  font-size: var(--t-s);
+}
+
+.verdict__line--stop {
+  color: #6d0d16;
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- get paid */
+
+.getpaid {
+  margin-top: 2.5rem;
+  padding-top: 1.75rem;
+  border-top: 1.5px solid var(--ink);
+  display: grid;
+  gap: 0.875rem;
+}
+
+.getpaid__lede {
+  font-size: var(--t-s);
+  color: var(--ink-soft);
+}
+
+.getpaid__address {
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  padding: 0.625rem 0.75rem;
+}
+
+.getpaid__address code {
+  font-family: var(--font);
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.getpaid__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.getpaid__qr {
+  margin: 0.25rem 0 0;
+  display: grid;
+  justify-items: start;
+  gap: 0.625rem;
+}
+
+.getpaid__qr .qr {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sheet);
+}
+
+.getpaid__qr figcaption {
+  font-size: var(--t-xs);
+  color: var(--ink-soft);
+  max-width: 22rem;
+}
+
+.getpaid__test {
+  margin-top: 0.5rem;
+  padding: 0.875rem 1rem;
+  background: var(--blue-wash);
+  border-left: 3px solid var(--blue);
+  font-size: var(--t-s);
+  display: grid;
+  gap: 0.375rem;
+}
+
+.getpaid__test-title {
+  font-weight: 650;
+  color: var(--blue);
+}
+
+.getpaid__test .link-button {
+  font-weight: 600;
+}
+
+.getpaid__fine {
+  font-size: var(--t-xs);
+  color: var(--ink-soft);
+}
+
+@media (max-width: 640px) {
+  .who__balances {
+    gap: 0.75rem;
+  }
+  .who__balance {
+    font-size: var(--t-m);
   }
 }

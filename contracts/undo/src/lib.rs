@@ -58,6 +58,8 @@ pub enum Status {
     Undone = 2,
     /// Sent back by the recipient ("this isn't mine").
     Returned = 3,
+    /// The recipient couldn't hold the token, so it went back to the sender.
+    Bounced = 4,
 }
 
 #[contracttype]
@@ -144,6 +146,15 @@ pub struct Undone {
 
 #[contractevent(topics = ["undo", "delivered"])]
 pub struct Delivered {
+    #[topic]
+    pub from: Address,
+    #[topic]
+    pub to: Address,
+    pub id: u64,
+}
+
+#[contractevent(topics = ["undo", "bounced"])]
+pub struct Bounced {
     #[topic]
     pub from: Address,
     #[topic]
@@ -320,7 +331,9 @@ impl Undo {
     }
 
     /// Release a payment whose window has closed. Anyone may call this: the
-    /// money can only ever go to the recipient.
+    /// money can only ever go to the recipient. If the recipient can't hold
+    /// the token (for example a Stellar account that hasn't opted in to
+    /// USDC), the money goes back to the sender instead of being stuck.
     pub fn release(env: Env, id: u64) -> Result<(), Error> {
         let mut p = get_payment(&env, id)?;
         if p.status != Status::Held {
@@ -330,25 +343,39 @@ impl Undo {
             return Err(Error::WindowOpen);
         }
 
-        token::Client::new(&env, &p.token).transfer(
-            &env.current_contract_address(),
-            &p.to,
-            &p.amount,
-        );
-        p.status = Status::Delivered;
+        let client = token::Client::new(&env, &p.token);
+        let me = env.current_contract_address();
+        let delivered = matches!(client.try_transfer(&me, &p.to, &p.amount), Ok(Ok(())));
+        if !delivered {
+            client.transfer(&me, &p.from, &p.amount);
+        }
+
+        p.status = if delivered {
+            Status::Delivered
+        } else {
+            Status::Bounced
+        };
         p.settled_at = env.ledger().timestamp();
         set_payment(&env, &p);
 
-        let mut standing = get_standing(&env, &p.to);
-        standing.delivered += 1;
-        set_standing(&env, &p.to, &standing);
-
-        Delivered {
-            from: p.from,
-            to: p.to,
-            id,
+        if delivered {
+            let mut standing = get_standing(&env, &p.to);
+            standing.delivered += 1;
+            set_standing(&env, &p.to, &standing);
+            Delivered {
+                from: p.from,
+                to: p.to,
+                id,
+            }
+            .publish(&env);
+        } else {
+            Bounced {
+                from: p.from,
+                to: p.to,
+                id,
+            }
+            .publish(&env);
         }
-        .publish(&env);
         Ok(())
     }
 

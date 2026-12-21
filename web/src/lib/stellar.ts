@@ -1,15 +1,17 @@
 import {
   Account,
+  Asset,
   BASE_FEE,
   Contract,
   Keypair,
+  Operation,
   TransactionBuilder,
   nativeToScVal,
   rpc,
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
-import { CONTRACT_ID, NETWORK_PASSPHRASE, RPC_URL, XLM_CONTRACT_ID } from "./config";
+import { CONTRACT_ID, NETWORK_PASSPHRASE, RPC_URL, type Token } from "./config";
 
 export const server = new rpc.Server(RPC_URL, { allowHttp: RPC_URL.startsWith("http://") });
 
@@ -24,6 +26,8 @@ export enum Status {
   Delivered = 1,
   Undone = 2,
   Returned = 3,
+  /** The recipient couldn't hold the token, so the contract sent it home. */
+  Bounced = 4,
 }
 
 export interface Payment {
@@ -81,7 +85,7 @@ function explain(raw: string): string {
   const m = raw.match(/Error\(Contract, #(\d+)\)/);
   if (m && CONTRACT_ERRORS[Number(m[1])]) return CONTRACT_ERRORS[Number(m[1])];
   if (/resulting balance is not within the allowed range|insufficient/i.test(raw))
-    return "Not enough XLM in this account for that payment and its fee.";
+    return "Not enough money in this account for that payment and its fee.";
   if (/Account not found/i.test(raw))
     return "This account isn't on the network yet. Fund it first.";
   return raw.length > 220 ? `${raw.slice(0, 220)}…` : raw;
@@ -203,12 +207,29 @@ export async function historyWith(from: string, to: string): Promise<{ sent: num
   return { sent: Number(sent), undone: Number(undone) };
 }
 
-export async function xlmBalance(account: string): Promise<bigint> {
+/** Balance of any Stellar Asset Contract token. 0 if the account can't hold it. */
+export async function balance(token: Token, account: string): Promise<bigint> {
   try {
-    return BigInt(await simulate("balance", [addr(account)], XLM_CONTRACT_ID));
+    return BigInt(await simulate("balance", [addr(account)], token.contract));
   } catch {
     return BigInt(0);
   }
+}
+
+/**
+ * Can this account receive the token? XLM always; other assets need the
+ * account to have opted in (a trustline). Contract addresses always can.
+ */
+export async function canHold(token: Token, account: string): Promise<boolean> {
+  if (!token.asset || account.startsWith("C")) return true;
+  const key = xdr.LedgerKey.trustline(
+    new xdr.LedgerKeyTrustLine({
+      accountId: Keypair.fromPublicKey(account).xdrAccountId(),
+      asset: token.asset.toTrustLineXDRObject(),
+    }),
+  );
+  const res = await server.getLedgerEntries(key);
+  return res.entries.length > 0;
 }
 
 export async function accountExists(account: string): Promise<boolean> {
@@ -234,6 +255,7 @@ export async function chainNow(): Promise<number> {
 
 export async function send(
   signer: Signer,
+  token: Token,
   to: string,
   amount: bigint,
   holdSeconds: number,
@@ -242,7 +264,7 @@ export async function send(
   const r = await invoke(signer, "send", [
     addr(signer.address),
     addr(to),
-    addr(XLM_CONTRACT_ID),
+    addr(token.contract),
     nativeToScVal(amount, { type: "i128" }),
     u64(holdSeconds),
     nativeToScVal(memo, { type: "string" }),
@@ -255,6 +277,49 @@ export const release = (signer: Signer, id: number) => invoke(signer, "release",
 export const sendBack = (signer: Signer, id: number) => invoke(signer, "send_back", [u64(id)]);
 export const setTrusted = (signer: Signer, contact: string, trusted: boolean) =>
   invoke(signer, "set_trusted", [addr(signer.address), addr(contact), nativeToScVal(trusted)]);
+
+/** Submit ordinary (non-contract) Stellar operations, e.g. a trustline or a swap. */
+async function submitClassic(signer: Signer, ops: xdr.Operation[]): Promise<{ hash: string }> {
+  const account = await server.getAccount(signer.address);
+  const builder = new TransactionBuilder(account, {
+    fee: String(Number(BASE_FEE) * 10),
+    networkPassphrase: NETWORK_PASSPHRASE,
+  });
+  for (const op of ops) builder.addOperation(op);
+  const tx = builder.setTimeout(60).build();
+  const signed = TransactionBuilder.fromXDR(await signer.sign(tx.toXDR()), NETWORK_PASSPHRASE);
+  const sent = await server.sendTransaction(signed);
+  if (sent.status === "ERROR") throw new TxError("The network refused this transaction.", sent.hash);
+  const done = await server.pollTransaction(sent.hash, { attempts: 30 });
+  if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
+    throw new TxError("The network rejected this transaction.", sent.hash);
+  }
+  return { hash: sent.hash };
+}
+
+/** Opt this account in to holding the token. */
+export function enableToken(signer: Signer, token: Token) {
+  if (!token.asset) return Promise.resolve({ hash: "" });
+  return submitClassic(signer, [Operation.changeTrust({ asset: token.asset })]);
+}
+
+/**
+ * Swap XLM for the token on Stellar's built-in exchange, into the same
+ * account. On testnet this is how test people get test USDC.
+ */
+export function swapXlmFor(signer: Signer, token: Token, xlm: string) {
+  if (!token.asset) throw new Error("Nothing to swap for XLM itself.");
+  return submitClassic(signer, [
+    Operation.pathPaymentStrictSend({
+      sendAsset: Asset.native(),
+      sendAmount: xlm,
+      destination: signer.address,
+      destAsset: token.asset,
+      destMin: "0.0000001",
+      path: [],
+    }),
+  ]);
+}
 
 export function keypairSigner(secret: string): Signer {
   const kp = Keypair.fromSecret(secret);

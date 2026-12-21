@@ -2,21 +2,22 @@
 
 import { useEffect, useId, useMemo, useState } from "react";
 import { api, type Signer, type Standing } from "@/lib/api";
-import { HOLDS } from "@/lib/config";
+import { HOLDS, TOKENS, type Token } from "@/lib/config";
+import type { Contact, PaymentRequest } from "@/lib/contacts";
 import { formatAmount, formatBalance, holdLabel, shortAddress, toStroops } from "@/lib/format";
 import { isAccountAddress } from "@/lib/stellar";
 
-export interface Contact {
-  address: string;
-  name: string;
-}
+export type Balances = Partial<Record<Token["code"], bigint>>;
 
 interface Check {
   address: string;
+  token: Token["code"];
   trusted: boolean;
   sent: number;
   undoneByMe: number;
   standing: Standing;
+  /** Can the recipient hold the chosen token? */
+  receives: boolean;
 }
 
 /** Is this account one other people keep pulling money back from? */
@@ -27,83 +28,116 @@ export function isFlagged(s: Standing): boolean {
 export function SendPanel({
   me,
   contacts,
-  balance,
+  balances,
   nameOf,
+  prefill,
   onSent,
   onError,
   onTrustChanged,
+  onSaveContact,
   version,
 }: {
-  /** Changes whenever payments change, so the recipient check stays current. */
-  version: number;
   me: Signer;
   contacts: Contact[];
-  balance: bigint | null;
+  balances: Balances | null;
   nameOf: (address: string) => string;
-  onSent: (r: { hash: string; id: number; instant: boolean; to: string; amount: bigint }) => void;
+  /** From a payment link or QR code. */
+  prefill?: PaymentRequest | null;
+  onSent: (r: { hash: string; id: number; instant: boolean; to: string; amount: bigint; token: Token }) => void;
   onError: (message: string) => void;
   onTrustChanged: (contact: string, trusted: boolean, hash: string) => void;
+  onSaveContact: (contact: Contact) => void;
+  /** Changes whenever payments change, so the recipient check stays current. */
+  version: number;
 }) {
-  const ids = { to: useId(), amount: useId(), memo: useId(), hold: useId(), check: useId() };
-  const [to, setTo] = useState("");
-  const [amount, setAmount] = useState("");
+  const ids = {
+    to: useId(),
+    amount: useId(),
+    memo: useId(),
+    hold: useId(),
+    check: useId(),
+    save: useId(),
+  };
+  const [to, setTo] = useState(prefill?.to ?? "");
+  const [amount, setAmount] = useState(prefill?.amount ?? "");
+  const [code, setCode] = useState<Token["code"] | null>(
+    prefill?.token === "XLM" || prefill?.token === "USDC" ? prefill.token : null,
+  );
   const [hold, setHold] = useState<number>(600);
   const [memo, setMemo] = useState("");
+  const [saveName, setSaveName] = useState(prefill?.name ?? "");
   const [check, setCheck] = useState<Check | null>(null);
   const [busy, setBusy] = useState<"send" | "trust" | null>(null);
+
+  // Default to dollars when the account has any, otherwise lumens.
+  const usdcBalance = balances?.USDC ?? BigInt(0);
+  const tokenCode: Token["code"] = code ?? (usdcBalance > BigInt(0) ? "USDC" : "XLM");
+  const token = TOKENS.find((t) => t.code === tokenCode)!;
+  const balance = balances ? (balances[tokenCode] ?? BigInt(0)) : null;
 
   const target = to.trim();
   const validTarget = isAccountAddress(target) && target !== me.address;
   const stroops = toStroops(amount);
   const others = contacts.filter((c) => c.address !== me.address);
+  const isContact = others.some((c) => c.address === target);
 
-  // Look the recipient up whenever it changes.
+  // Look the recipient up whenever it, the token or the payments change.
   useEffect(() => {
     if (!validTarget) {
       setCheck(null);
       return;
     }
     let live = true;
-    setCheck((c) => (c && c.address === target ? c : null));
+    setCheck((c) => (c && c.address === target && c.token === tokenCode ? c : null));
     Promise.all([
       api.isTrusted(me.address, target),
       api.historyWith(me.address, target),
       api.standing(target),
+      api.canHold(token, target),
     ])
-      .then(([trusted, h, standing]) => {
-        if (live) setCheck({ address: target, trusted, sent: h.sent, undoneByMe: h.undone, standing });
+      .then(([trusted, h, standing, receives]) => {
+        if (live)
+          setCheck({
+            address: target,
+            token: tokenCode,
+            trusted,
+            sent: h.sent,
+            undoneByMe: h.undone,
+            standing,
+            receives,
+          });
       })
       .catch(() => live && setCheck(null));
     return () => {
       live = false;
     };
-  }, [target, validTarget, me.address, version]);
+  }, [target, validTarget, me.address, version, token, tokenCode]);
 
-  const trusted = check?.address === target && check.trusted;
+  const known = check !== null && check.address === target && check.token === tokenCode;
+  const trusted = known && check.trusted;
+  const receives = !known || check.receives;
   const name = validTarget ? nameOf(target) : "";
   const tooMuch = stroops !== null && balance !== null && stroops > balance;
-  const known = check !== null && check.address === target;
-  const canSend = validTarget && stroops !== null && !tooMuch && busy === null && known;
+  const canSend = validTarget && stroops !== null && !tooMuch && busy === null && known && receives;
 
   const buttonLabel = useMemo(() => {
     if (busy === "send") return trusted ? "Sending…" : "Putting it in the air…";
     if (!validTarget || stroops === null) return "Send";
-    return trusted ? `Send ${formatAmount(stroops)} XLM now` : `Send with ${holdLabel(hold)} to undo`;
-  }, [busy, trusted, validTarget, stroops, hold]);
+    if (!receives) return `${name} can't receive ${tokenCode} yet`;
+    return trusted
+      ? `Send ${formatAmount(stroops)} ${tokenCode} now`
+      : `Send ${formatAmount(stroops)} ${tokenCode} with ${holdLabel(hold)} to undo`;
+  }, [busy, trusted, validTarget, stroops, hold, receives, name, tokenCode]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!canSend || stroops === null) return;
     setBusy("send");
     try {
-      const r = await api.send(me, target, stroops, trusted ? 0 : hold, memo.trim());
-      onSent({ ...r, instant: Boolean(trusted), to: target, amount: stroops });
+      const r = await api.send(me, token, target, stroops, trusted ? 0 : hold, memo.trim());
+      onSent({ ...r, instant: Boolean(trusted), to: target, amount: stroops, token });
       setAmount("");
       setMemo("");
-      // Refresh what we know about this person after paying them.
-      const h = await api.historyWith(me.address, target);
-      const standing = await api.standing(target);
-      setCheck((c) => (c && c.address === target ? { ...c, sent: h.sent, standing } : c));
     } catch (err) {
       onError((err as Error).message);
     } finally {
@@ -126,6 +160,13 @@ export function SendPanel({
     }
   }
 
+  function save(e: React.FormEvent | React.MouseEvent) {
+    e.preventDefault();
+    if (!saveName.trim() || !validTarget) return;
+    onSaveContact({ address: target, name: saveName.trim() });
+    setSaveName("");
+  }
+
   return (
     <form className="send" onSubmit={submit} aria-labelledby="send-title" noValidate>
       <h2 id="send-title" className="panel-title">
@@ -135,7 +176,7 @@ export function SendPanel({
       <div className="field">
         <label htmlFor={ids.to}>To</label>
         {others.length > 0 ? (
-          <div className="people" role="group" aria-label="People you know">
+          <div className="people" role="group" aria-label="Your contacts">
             {others.map((c) => (
               <button
                 type="button"
@@ -152,7 +193,7 @@ export function SendPanel({
         <input
           id={ids.to}
           className="input input--address"
-          placeholder="Stellar address, starts with G"
+          placeholder="Paste a Stellar address (starts with G)"
           value={to}
           onChange={(e) => setTo(e.target.value)}
           spellCheck={false}
@@ -162,6 +203,28 @@ export function SendPanel({
         />
       </div>
 
+      {validTarget && !isContact ? (
+        <div className="save-contact">
+          <label htmlFor={ids.save}>Save this address as</label>
+          <div className="save-contact__row">
+            <input
+              id={ids.save}
+              className="input"
+              placeholder="A name, e.g. Landlord"
+              maxLength={40}
+              value={saveName}
+              onChange={(e) => setSaveName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") save(e as unknown as React.FormEvent);
+              }}
+            />
+            <button type="button" className="btn btn--small btn--line" onClick={save} disabled={!saveName.trim()}>
+              Save contact
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <div id={ids.check} className="check" aria-live="polite">
         {target === "" ? null : !isAccountAddress(target) ? (
           <p className="check__line">That isn&apos;t a Stellar account address yet.</p>
@@ -170,12 +233,34 @@ export function SendPanel({
         ) : !known ? (
           <p className="check__line quiet">Checking {shortAddress(target)}…</p>
         ) : (
-          <Verdict check={check} name={name} busy={busy === "trust"} onToggleTrust={toggleTrust} />
+          <Verdict
+            check={check}
+            name={name}
+            tokenCode={tokenCode}
+            busy={busy === "trust"}
+            onToggleTrust={toggleTrust}
+          />
         )}
       </div>
 
       <div className="field">
-        <label htmlFor={ids.amount}>Amount</label>
+        <div className="field__label-row">
+          <label htmlFor={ids.amount}>Amount</label>
+          <div className="tokens" role="radiogroup" aria-label="Currency">
+            {TOKENS.map((t) => (
+              <button
+                type="button"
+                role="radio"
+                key={t.code}
+                aria-checked={t.code === tokenCode}
+                className={`token${t.code === tokenCode ? " token--on" : ""}`}
+                onClick={() => setCode(t.code)}
+              >
+                {t.code}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="amount">
           <input
             id={ids.amount}
@@ -186,13 +271,13 @@ export function SendPanel({
             onChange={(e) => setAmount(e.target.value.replace(/[^\d.,]/g, ""))}
             aria-invalid={tooMuch}
           />
-          <span className="amount__unit">XLM</span>
+          <span className="amount__unit">{tokenCode}</span>
         </div>
         <p className="field__help">
           {tooMuch
             ? "That's more than you have."
             : balance !== null
-              ? `You have ${formatBalance(balance)} XLM.`
+              ? `You have ${formatBalance(balance)} ${tokenCode}.`
               : " "}
         </p>
       </div>
@@ -244,11 +329,13 @@ export function SendPanel({
 function Verdict({
   check,
   name,
+  tokenCode,
   busy,
   onToggleTrust,
 }: {
   check: Check;
   name: string;
+  tokenCode: string;
   busy: boolean;
   onToggleTrust: () => void;
 }) {
@@ -265,6 +352,12 @@ function Verdict({
           who paid this account took their money back.
         </p>
       ) : null}
+      {!check.receives ? (
+        <p className="verdict__line verdict__line--stop">
+          This account hasn&apos;t turned on {tokenCode}, so it can&apos;t receive it. Send XLM instead, or ask{" "}
+          {name} to turn {tokenCode} on.
+        </p>
+      ) : null}
       <p className="verdict__line">
         {check.trusted
           ? `${name} is trusted. Payments land instantly and can't be undone.`
@@ -278,7 +371,9 @@ function Verdict({
               s.undoers ? `; ${s.undoers} took money back` : ""
             }.`
           : ""}
-        {s.returned > 0 && !flagged ? ` They've sent back ${s.returned} payment${s.returned === 1 ? "" : "s"} that weren't theirs.` : ""}
+        {s.returned > 0 && !flagged
+          ? ` They've sent back ${s.returned} payment${s.returned === 1 ? "" : "s"} that weren't theirs.`
+          : ""}
       </p>
       {!flagged || check.trusted ? (
         <button type="button" className="link-button verdict__trust" onClick={onToggleTrust} disabled={busy}>

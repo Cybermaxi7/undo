@@ -10,6 +10,7 @@ use soroban_sdk::{
 
 struct Setup<'a> {
     env: Env,
+    sac: soroban_sdk::testutils::StellarAssetContract,
     undo: UndoClient<'a>,
     token: TokenClient<'a>,
     alice: Address,
@@ -40,6 +41,7 @@ fn setup<'a>() -> Setup<'a> {
     let undo = UndoClient::new(&env, &id);
     Setup {
         env,
+        sac,
         undo,
         token,
         alice,
@@ -312,4 +314,31 @@ fn emits_events() {
     );
     // The token transfer event plus our own "held" event.
     assert!(s.env.events().all().events().len() >= 2);
+}
+
+#[test]
+fn undeliverable_payment_goes_back_to_sender() {
+    let s = setup();
+    let minter = StellarAssetClient::new(&s.env, &s.token.address);
+    let id = s.undo.send(
+        &s.alice,
+        &s.bob,
+        &s.token.address,
+        &400,
+        &60,
+        &memo(&s.env, ""),
+    );
+    // Bob loses the ability to hold this token while the payment waits.
+    s.sac
+        .issuer()
+        .set_flag(soroban_sdk::testutils::IssuerFlags::RevocableFlag);
+    minter.set_authorized(&s.bob, &false);
+    advance(&s.env, 60);
+    s.undo.release(&id);
+
+    let p = s.undo.payment(&id);
+    assert_eq!(p.status, Status::Bounced);
+    assert_eq!(s.token.balance(&s.alice), 10_000);
+    assert_eq!(s.token.balance(&s.undo.address), 0);
+    assert_eq!(s.undo.standing(&s.bob).delivered, 0);
 }

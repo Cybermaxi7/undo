@@ -1,6 +1,6 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import { api, IS_PREVIEW } from "./api";
-import { CONTRACT_ID } from "./config";
+import { CONTRACT_ID, TOKENS } from "./config";
 import { keypairSigner, type Signer } from "./stellar";
 
 /**
@@ -21,10 +21,10 @@ const PEOPLE: { role: Role; name: string; about: string }[] = [
   { role: "you", name: "Tunde", about: "You, to start with" },
   { role: "mum", name: "Mum", about: "Tunde trusts her, so she's paid instantly" },
   { role: "ada", name: "Ada", about: "Sells shoes online. Tunde has never paid her" },
-  { role: "quick", name: "Quick Deals NG", about: "Two people have already taken money back" },
+  { role: "quick", name: "Quick Deals NG", about: "Sells phones online. Two people have already taken money back" },
 ];
 
-const KEY = "undo.cast.v1";
+const KEY = "undo.cast.v2";
 
 interface Saved {
   contract: string;
@@ -71,13 +71,14 @@ export interface SetupStep {
 }
 
 /**
- * Create and fund the four people, then give Quick Deals NG a history:
- * Mum and Ada each send it a little and take it back.
+ * Create and fund the four people, give them test USDC, then give Quick
+ * Deals NG a history: Mum and Ada each send it a little and take it back.
  */
 export async function setUpCast(onStep: (steps: SetupStep[]) => void): Promise<Person[]> {
   const steps: SetupStep[] = [
     { label: "Create four test accounts", state: "working" },
     { label: "Fund them with test lumens from Friendbot", state: "waiting" },
+    { label: "Swap some lumens for test USDC on Stellar's exchange", state: "waiting" },
     { label: "Tunde marks Mum as trusted", state: "waiting" },
     { label: "Mum and Ada pay Quick Deals NG, then take it back", state: "waiting" },
   ];
@@ -100,18 +101,28 @@ export async function setUpCast(onStep: (steps: SetupStep[]) => void): Promise<P
     await Promise.all(people.map((p) => api.fund(p.address)));
     tick(current++, "done");
 
+    const usdc = TOKENS.find((t) => t.code === "USDC")!;
+    await Promise.all(
+      people.map(async (p) => {
+        const s = signerFor(p);
+        await api.enableToken(s, usdc);
+        if (p.role !== "quick") await api.swapXlmFor(s, usdc, "2000");
+      }),
+    );
+    tick(current++, "done");
+
     const [you, mum, ada, quick] = people;
     await api.setTrusted(signerFor(you), mum.address, true);
     tick(current++, "done");
 
-    const STAKE = BigInt(25) * BigInt(10_000_000);
+    const STAKE = BigInt(25) * BigInt(10_000_000); // 25 USDC
     // One after the other: both payments touch Quick Deals NG's records.
     for (const { p, memo } of [
       { p: mum, memo: "Fridge deposit" },
       { p: ada, memo: "Phone screen" },
     ]) {
       const s = signerFor(p);
-      const { id } = await api.send(s, quick.address, STAKE, 600, memo);
+      const { id } = await api.send(s, usdc, quick.address, STAKE, 600, memo);
       await api.undo(s, id);
     }
     tick(current++, "done");
