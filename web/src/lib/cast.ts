@@ -104,9 +104,12 @@ export async function setUpCast(onStep: (steps: SetupStep[]) => void): Promise<P
 
   let current = 0;
   try {
+    // Usernames are shared by everyone using the contract, so each new set of
+    // test people gets its own: @tunde_4k2p, @adashoes_4k2p and so on.
+    const tag = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => "abcdefghjkmnpqrstuvwxyz23456789"[b % 31]).join("");
     const people: Person[] = PEOPLE.map((p) => {
       const kp = Keypair.random();
-      return { ...p, secret: kp.secret(), address: kp.publicKey() };
+      return { ...p, handle: `${p.handle}_${tag}`, secret: kp.secret(), address: kp.publicKey() };
     });
     save(people, false);
     tick(current++, "done");

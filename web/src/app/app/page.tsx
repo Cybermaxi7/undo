@@ -127,7 +127,7 @@ export default function AppPage() {
                     {initials(p.name)}
                   </span>
                   <span>
-                    <strong>{p.name}</strong> <span className="quiet">@{p.handle}</span>
+                    <strong>{p.name}</strong>
                     <br />
                     <span className="cast-list__about">{p.about}</span>
                   </span>
