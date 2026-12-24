@@ -19,7 +19,7 @@ export interface Person {
   address: string;
 }
 
-const PEOPLE: { role: Role; name: string; handle: string; about: string }[] = [
+export const PEOPLE: { role: Role; name: string; handle: string; about: string }[] = [
   { role: "you", name: "Tunde", handle: "tunde", about: "You, to start with" },
   { role: "mum", name: "Mum", handle: "mum", about: "Tunde trusts her, so she's paid instantly" },
   { role: "ada", name: "Ada", handle: "adashoes", about: "Sells shoes online. Tunde has never paid her" },

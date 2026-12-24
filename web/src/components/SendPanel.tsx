@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useState } from "react";
 import { api, type Signer, type Standing } from "@/lib/api";
-import { DEADLINES, HOLDS, REPEATS, TOKENS, type Token } from "@/lib/config";
+import { DEADLINES, HOLDS, TOKENS, type Token } from "@/lib/config";
 import type { Contact, PaymentRequest } from "@/lib/contacts";
 import { formatAmount, formatBalance, holdLabel, initials, shortAddress, toStroops } from "@/lib/format";
 import { isAccountAddress } from "@/lib/stellar";
@@ -111,7 +111,6 @@ export function SendPanel({
     hold: useId(),
     check: useId(),
     save: useId(),
-    count: useId(),
   };
   const [to, setTo] = useState(prefill?.to ?? "");
   const [amount, setAmount] = useState(prefill?.amount ?? "");
@@ -121,8 +120,6 @@ export function SendPanel({
   const [mode, setMode] = useState<"undo" | "protect">("undo");
   const [hold, setHold] = useState<number>(600);
   const [deadline, setDeadline] = useState<number>(86400);
-  const [every, setEvery] = useState<number>(0);
-  const [count, setCount] = useState("3");
   const [memo, setMemo] = useState("");
   const [saveName, setSaveName] = useState(prefill?.name ?? "");
   const [check, setCheck] = useState<Check | null>(null);
@@ -151,8 +148,6 @@ export function SendPanel({
   const stroops = toStroops(amount);
   const others = contacts.filter((c) => c.address !== me.address);
   const isContact = others.some((c) => c.address === target);
-  const repeating = mode === "undo" && every > 0;
-  const times = Math.max(1, Math.min(120, Number.parseInt(count, 10) || 0));
 
   // Look the recipient up whenever it, the token or the payments change.
   useEffect(() => {
@@ -192,11 +187,10 @@ export function SendPanel({
   const instant = trusted && mode === "undo";
   const receives = !known || check.receives;
   const name = validTarget ? nameOf(target) : "";
-  // A schedule only takes out the first instalment now; the rest is drawn as each falls due.
   const tooMuch = stroops !== null && balance !== null && stroops > balance;
 
   // Short on dollars but holding lumens? Buy the difference on Stellar's exchange first.
-  const missing = tooMuch && tokenCode === "USDC" && !repeating && stroops !== null ? stroops - usdcBalance : null;
+  const missing = tooMuch && tokenCode === "USDC" && stroops !== null ? stroops - usdcBalance : null;
   useEffect(() => {
     if (missing === null) {
       setQuote(null);
@@ -219,23 +213,18 @@ export function SendPanel({
   const canSwap = maxXlm !== null && maxXlm + XLM_KEEP <= xlmBalance;
   const short = tooMuch && !canSwap;
 
-  const scheduleHold = Math.min(hold, Math.max(30, Math.floor(every / 2)));
   const canSend = validTarget && stroops !== null && !short && busy === null && known && receives && (mode === "undo" || referee !== "");
 
   const buttonLabel = useMemo(() => {
     if (busy === "swap") return `Swapping lumens for ${tokenCode}…`;
-    if (busy === "send") return instant ? "Sending…" : repeating ? "Setting it up…" : "Putting it in the air…";
+    if (busy === "send") return instant ? "Sending…" : "Putting it in the air…";
     if (!validTarget || stroops === null) return "Send";
     if (!receives) return `${name} can't receive ${tokenCode} yet`;
     const sum = `${formatAmount(stroops)} ${tokenCode}`;
     const lead = canSwap && tooMuch ? `Swap about ${formatBalance(quoted!)} XLM and send ${sum}` : `Send ${sum}`;
     if (mode === "protect") return `${lead}, held until it arrives`;
-    if (repeating) {
-      const label = REPEATS.find((r) => r.seconds === every)?.label.toLowerCase() ?? "";
-      return `Send ${sum} ${label}, ${times} time${times === 1 ? "" : "s"}`;
-    }
     return instant ? `${lead} now` : `${lead} with ${holdLabel(hold)} to undo`;
-  }, [busy, instant, validTarget, stroops, hold, receives, name, tokenCode, mode, repeating, every, times, canSwap, tooMuch, quoted]);
+  }, [busy, instant, validTarget, stroops, hold, receives, name, tokenCode, mode, canSwap, tooMuch, quoted]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -252,9 +241,6 @@ export function SendPanel({
       if (mode === "protect") {
         const res = await api.sendProtected(me, token, target, stroops, deadline, referee, note);
         r = { hash: res.hash, kind: "protected", to: target, amount: stroops, token };
-      } else if (repeating) {
-        const res = await api.schedule(me, token, target, stroops, every, times, scheduleHold, note);
-        r = { hash: res.hash, kind: "schedule", to: target, amount: stroops, token, every, count: times };
       } else {
         const res = await api.send(me, token, target, stroops, instant ? 0 : hold, note);
         r = { hash: res.hash, kind: instant ? "now" : "held", to: target, amount: stroops, token };
@@ -423,9 +409,7 @@ export function SendPanel({
               ? `You have ${formatBalance(usdcBalance)} USDC. We'll swap about ${formatBalance(quoted!)} of your XLM for the other ${formatAmount(missing!)} USDC first. ${name || "They"} still receive${name ? "s" : ""} USDC.`
               : missing !== null && quote === null
                 ? "That's more USDC than you have. Checking what it costs in XLM…"
-                : repeating
-                  ? "You need enough for the first payment now."
-                  : "That's more than you have."}
+                : "That's more than you have."}
         </p>
       </div>
 
@@ -474,42 +458,11 @@ export function SendPanel({
             <p id={ids.hold} className="field__help">
               {instant
                 ? `${name} is trusted, so there's no window. The money lands at once.`
-                : repeating && scheduleHold < hold
-                  ? `Each payment gets ${holdLabel(scheduleHold)} to undo, so it lands before the next one starts.`
-                  : repeating
-                    ? "Each payment gets its own window."
-                    : "How long you can take it back. After that it lands for good."}
+                : "How long you can take it back. After that it lands for good."}
             </p>
           </fieldset>
 
-          <fieldset className="field holds">
-            <legend>Repeat</legend>
-            <div className="holds__row holds__row--wrap">
-              {REPEATS.map((r) => (
-                <label key={r.seconds} className={`hold${every === r.seconds ? " hold--on" : ""}`}>
-                  <input type="radio" name="every" checked={every === r.seconds} onChange={() => setEvery(r.seconds)} />
-                  {r.label}
-                </label>
-              ))}
-            </div>
-            {repeating ? (
-              <div className="times">
-                <label htmlFor={ids.count}>How many payments</label>
-                <input
-                  id={ids.count}
-                  className="input times__input"
-                  inputMode="numeric"
-                  value={count}
-                  onChange={(e) => setCount(e.target.value.replace(/\D/g, "").slice(0, 3))}
-                />
-                <p className="field__help">
-                  {stroops !== null
-                    ? `${formatAmount(stroops * BigInt(times))} ${tokenCode} in all. The first goes now; stop it any time.`
-                    : "The first goes now; stop it any time."}
-                </p>
-              </div>
-            ) : null}
-          </fieldset>
+
         </>
       ) : (
         <fieldset className="field holds">

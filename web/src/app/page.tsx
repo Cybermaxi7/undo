@@ -37,6 +37,7 @@ export default function Home() {
         <Wordmark />
         <nav className="masthead__nav" aria-label="Main">
           <a href="#how">How it works</a>
+          <a href="#features">Features</a>
           <a href={REPO}>Source</a>
           <Link className="btn btn--small" href="/app">
             Open the app
@@ -101,37 +102,71 @@ export default function Home() {
           </ol>
         </section>
 
-        <section className="features wrap" aria-label="What else Undo does">
-          <div className="feature">
-            <h2 className="feature__title">People you trust skip the wait</h2>
-            <p>
-              Mark your mum, your landlord or your barber as trusted and payments to them land the
-              moment you send. The window is only for people you haven&apos;t vouched for.
-            </p>
-          </div>
-          <div className="feature">
-            <h2 className="feature__title">Other people&apos;s undos warn you</h2>
-            <p>
-              Every take-back is counted against the account that was being paid. Before you pay,
-              Undo tells you what happened to everyone else&apos;s money.
-            </p>
-            <p className="feature__sample">
-              <strong>4 of the 5 people</strong> who paid this account took their money back.
-            </p>
-          </div>
-          <div className="feature">
-            <h2 className="feature__title">Dollars, not just crypto</h2>
-            <p>
-              Send USDC, the digital dollar, or XLM. Undo checks the other person can receive it
-              before your money moves.
-            </p>
-          </div>
-          <div className="feature">
-            <h2 className="feature__title">Get paid with a link</h2>
-            <p>
-              Share your payment link or show a QR code. Whoever opens it lands in Undo with your
-              address already filled in.
-            </p>
+        <section id="features" className="kit wrap" aria-labelledby="kit-title">
+          <h2 id="kit-title" className="section-title">
+            Everything else a payments app needs
+          </h2>
+          <p className="kit__lede">The same safety runs through all of it. Each one is a few taps in the app.</p>
+          <div className="kit__groups">
+            <div className="kit__group">
+              <h3 className="kit__group-title">Pay safely</h3>
+              <dl className="kit__list">
+                <div>
+                  <dt>People you trust skip the wait</dt>
+                  <dd>Mark your mum or your landlord as trusted and your money reaches them at once.</dd>
+                </div>
+                <div>
+                  <dt>Other people&apos;s undos warn you</dt>
+                  <dd>
+                    Before you pay, Undo tells you how many people took their money back from that account.
+                    <span className="kit__sample">
+                      <strong>4 of the 5 people</strong> who paid this account took their money back.
+                    </span>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Hold it until it arrives</dt>
+                  <dd>
+                    Buying from a stranger online? The seller is paid when you say the item came. If it never
+                    does, report it and a referee decides.
+                  </dd>
+                </div>
+              </dl>
+            </div>
+            <div className="kit__group">
+              <h3 className="kit__group-title">Ask and share</h3>
+              <dl className="kit__list">
+                <div>
+                  <dt>Request money, split bills</dt>
+                  <dd>Ask a friend for their half of dinner, or split a bill three ways in one go.</dd>
+                </div>
+                <div>
+                  <dt>@usernames</dt>
+                  <dd>Get paid at @yourname instead of a 56-character address.</dd>
+                </div>
+                <div>
+                  <dt>Links and QR codes</dt>
+                  <dd>Share a link or show a code. It opens Undo with your details already filled in.</dd>
+                </div>
+              </dl>
+            </div>
+            <div className="kit__group">
+              <h3 className="kit__group-title">Everyday money</h3>
+              <dl className="kit__list">
+                <div>
+                  <dt>Repeating payments</dt>
+                  <dd>Pocket money every week, rent every month. Each one can still be undone, and you can stop any time.</dd>
+                </div>
+                <div>
+                  <dt>Dollars or lumens</dt>
+                  <dd>Send USDC, the digital dollar, or XLM. Short on dollars? Pay with XLM and they still get dollars.</dd>
+                </div>
+                <div>
+                  <dt>Cash out to a bank</dt>
+                  <dd>Move dollars to your bank through a Stellar bank partner, who takes your bank details, not us.</dd>
+                </div>
+              </dl>
+            </div>
           </div>
         </section>
 

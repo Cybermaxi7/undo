@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DisputeThread, NoteForm } from "@/components/Dispute";
 import { HeldCard } from "@/components/HeldCard";
+import { MoneyTools } from "@/components/MoneyTools";
 import { GetPaid } from "@/components/GetPaid";
+import { RepeatPanel } from "@/components/RepeatPanel";
 import { RequestPanel } from "@/components/RequestPanel";
 import { SendPanel, type Balances, type Sent } from "@/components/SendPanel";
 import { Wordmark } from "@/components/Wordmark";
@@ -19,7 +21,7 @@ import {
   type Schedule,
   type Signer,
 } from "@/lib/api";
-import { forgetCast, loadCast, refereeFor, setUpCast, signerFor, type Person, type SetupStep } from "@/lib/cast";
+import { PEOPLE, forgetCast, loadCast, refereeFor, setUpCast, signerFor, type Person, type SetupStep } from "@/lib/cast";
 import { CONTRACT_ID, EXPLORER, REFEREE, REPEATS, TOKENS, tokenByContract } from "@/lib/config";
 import { loadContacts, saveContact, takePaymentRequest, type Contact, type PaymentRequest } from "@/lib/contacts";
 import { formatAmount, formatBalance, formatCountdown, formatWhen, initials, shortAddress } from "@/lib/format";
@@ -115,16 +117,30 @@ export default function AppPage() {
         {stage === "choose" ? (
           <>
             <p>
-              The quickest way is with five test people we create for you on Stellar testnet: you, your
-              mum, a shoe seller you&apos;ve never paid, an account two people have already pulled money
-              back from, and Undo Help, who settles disputes. Their keys stay in this browser.
+              The quickest way is with five test people we create for you on Stellar testnet. You can switch
+              between them at any time to see each side of a payment.
             </p>
+            <ul className="cast-list">
+              {PEOPLE.map((p) => (
+                <li key={p.role}>
+                  <span className="avatar" aria-hidden="true">
+                    {initials(p.name)}
+                  </span>
+                  <span>
+                    <strong>{p.name}</strong> <span className="quiet">@{p.handle}</span>
+                    <br />
+                    <span className="cast-list__about">{p.about}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="gate__fine">Their keys stay in this browser. Everything uses free test money.</p>
             <div className="gate__actions">
               <button className="btn" onClick={startWithCast}>
                 Create the test people
               </button>
               <button className="btn btn--ghost" onClick={startWithWallet}>
-                Use my Freighter wallet
+                Use my own wallet (Freighter)
               </button>
             </div>
             {IS_PREVIEW ? <p className="gate__fine">Preview mode: nothing here touches a network.</p> : null}
@@ -175,10 +191,11 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-type Tab = "send" | "ask" | "paid";
+type Tab = "send" | "ask" | "repeat" | "paid";
 const TABS: { id: Tab; label: string }[] = [
   { id: "send", label: "Send" },
   { id: "ask", label: "Request" },
+  { id: "repeat", label: "Repeat" },
   { id: "paid", label: "Get paid" },
 ];
 // Keys for the "working" set, so request and schedule ids don't clash with payment ids.
@@ -461,6 +478,28 @@ function Wallet({
 
   const primary = (balances?.USDC ?? BigInt(0)) > BigInt(0) || holdsUsdc ? "USDC" : "XLM";
   const secondary = primary === "USDC" ? "XLM" : "USDC";
+
+  async function onSent(r: Sent) {
+    const sum = `${formatAmount(r.amount)} ${r.token.code}`;
+    setNotice({
+      kind: "ok",
+      text:
+        r.kind === "now"
+          ? `${sum} sent to ${nameOf(r.to)}. It's already there.`
+          : r.kind === "protected"
+            ? `${sum} is held for ${nameOf(r.to)}. Press "I got it" when your order arrives.`
+            : r.kind === "schedule"
+              ? `Set up: ${sum} to ${nameOf(r.to)}, ${r.count} times. The first one is going now.`
+              : `${sum} is in the air to ${nameOf(r.to)}. You can still take it back.`,
+      hash: r.hash,
+    });
+    await refresh();
+    // On a phone the board sits above the form: bring the new payment into view.
+    if (window.matchMedia("(max-width: 960px)").matches) {
+      document.getElementById("air-title")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  }
+
   const meAsPerson = cast?.find((p) => p.address === me.address);
   const referee = me.kind === "cast" ? refereeFor(cast) : REFEREE;
   const openAsked = asked.filter((r) => r.status === RequestStatus.Open);
@@ -522,6 +561,14 @@ function Wallet({
                 {meAsPerson.about}. Tap someone at the top to see their side.
               </p>
             ) : null}
+            <MoneyTools
+              key={`tools-${me.address}`}
+              me={me.signer}
+              balances={balances}
+              holdsUsdc={holdsUsdc}
+              onChanged={refresh}
+              onNotice={setNotice}
+            />
           </section>
 
           {notice ? (
@@ -915,7 +962,7 @@ function Wallet({
 
         <aside className="desk__side">
           <div className="panel">
-            <div className="panel__tabs" role="tablist" aria-label="Send, request or get paid" onKeyDown={onTabKey}>
+            <div className="panel__tabs" role="tablist" aria-label="Send, request, repeat or get paid" onKeyDown={onTabKey}>
               {TABS.map((t) => (
                 <button
                   key={t.id}
@@ -948,26 +995,7 @@ function Wallet({
                   setNotice({ kind: "ok", text: `Saved ${c.name} to your contacts.` });
                 }}
                 onError={(text) => setNotice({ kind: "error", text })}
-                onSent={async (r: Sent) => {
-                  const sum = `${formatAmount(r.amount)} ${r.token.code}`;
-                  setNotice({
-                    kind: "ok",
-                    text:
-                      r.kind === "now"
-                        ? `${sum} sent to ${nameOf(r.to)}. It's already there.`
-                        : r.kind === "protected"
-                          ? `${sum} is held for ${nameOf(r.to)}. Press "I got it" when your order arrives.`
-                          : r.kind === "schedule"
-                            ? `Set up: ${sum} to ${nameOf(r.to)}, ${r.count} times. The first one is going now.`
-                            : `${sum} is in the air to ${nameOf(r.to)}. You can still take it back.`,
-                    hash: r.hash,
-                  });
-                  await refresh();
-                  // On a phone the board sits above the form: bring the new payment into view.
-                  if (window.matchMedia("(max-width: 960px)").matches) {
-                    document.getElementById("air-title")?.scrollIntoView({ behavior: "smooth", block: "start" });
-                  }
-                }}
+                onSent={onSent}
                 onTrustChanged={(c, t, hash) =>
                   setNotice({
                     kind: "ok",
@@ -994,14 +1022,23 @@ function Wallet({
                 onError={(text) => setNotice({ kind: "error", text })}
               />
             </div>
+            <div role="tabpanel" id="pane-repeat" aria-labelledby="tab-repeat" hidden={tab !== "repeat"}>
+              <RepeatPanel
+                key={`repeat-${me.address}`}
+                me={me.signer}
+                contacts={contacts}
+                balances={balances}
+                nameOf={nameOf}
+                onStart={() => setNotice(null)}
+                onSent={onSent}
+                onError={(text) => setNotice({ kind: "error", text })}
+              />
+            </div>
             <div role="tabpanel" id="pane-paid" aria-labelledby="tab-paid" hidden={tab !== "paid"}>
               <GetPaid
                 key={`paid-${me.address}`}
                 me={me.signer}
                 name={me.kind === "cast" ? me.name : undefined}
-                balances={balances}
-                holdsUsdc={holdsUsdc}
-                onChanged={refresh}
                 onNotice={setNotice}
               />
             </div>

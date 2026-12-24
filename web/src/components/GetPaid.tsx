@@ -2,38 +2,27 @@
 
 import { useEffect, useId, useState } from "react";
 import { api, type Signer } from "@/lib/api";
-import { IS_TESTNET, TOKENS } from "@/lib/config";
 import { paymentLink } from "@/lib/contacts";
 import { shortAddress } from "@/lib/format";
-import type { Balances } from "./SendPanel";
-import { CashOut } from "./CashOut";
 import { QrCode } from "./QrCode";
 
-const USDC = TOKENS.find((t) => t.code === "USDC")!;
-const ONE_XLM = BigInt(10_000_000);
 
 /**
  * Your own account: the address people pay, a link and QR code that open
- * Undo ready to pay you, and, on testnet, ways to get test money.
+ * Undo ready to pay you, and the @username people can type instead.
  */
 export function GetPaid({
   me,
   name,
-  balances,
-  holdsUsdc,
-  onChanged,
   onNotice,
 }: {
   me: Signer;
   name?: string;
-  balances: Balances | null;
-  holdsUsdc: boolean | null;
-  onChanged: () => void;
   onNotice: (n: { kind: "ok" | "error"; text: string; hash?: string }) => void;
 }) {
   const [showQr, setShowQr] = useState(false);
   const [copied, setCopied] = useState<"address" | "link" | null>(null);
-  const [busy, setBusy] = useState<"fund" | "usdc" | "name" | null>(null);
+  const [busy, setBusy] = useState<"name" | null>(null);
   const [handle, setHandle] = useState<string | null | undefined>(undefined);
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState(false);
@@ -73,9 +62,6 @@ export function GetPaid({
   }
   const link = typeof window === "undefined" ? "" : paymentLink(me.address, name);
 
-  const xlm = balances?.XLM ?? null;
-  const usdc = balances?.USDC ?? BigInt(0);
-  const empty = xlm !== null && xlm < ONE_XLM;
 
   async function copy(what: "address" | "link") {
     try {
@@ -84,33 +70,6 @@ export function GetPaid({
       setTimeout(() => setCopied(null), 1800);
     } catch {
       onNotice({ kind: "error", text: "Your browser blocked copying. Select the address and copy it yourself." });
-    }
-  }
-
-  async function fund() {
-    setBusy("fund");
-    try {
-      await api.fund(me.address);
-      onNotice({ kind: "ok", text: "10,000 test XLM is in your account." });
-      onChanged();
-    } catch (e) {
-      onNotice({ kind: "error", text: `Friendbot didn't fund this account: ${(e as Error).message}` });
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function getUsdc() {
-    setBusy("usdc");
-    try {
-      if (!holdsUsdc) await api.enableToken(me, USDC);
-      const r = await api.swapXlmFor(me, USDC, "500");
-      onNotice({ kind: "ok", text: "Swapped 500 test XLM for test USDC on Stellar's exchange.", hash: r.hash });
-      onChanged();
-    } catch (e) {
-      onNotice({ kind: "error", text: (e as Error).message });
-    } finally {
-      setBusy(null);
     }
   }
 
@@ -200,33 +159,6 @@ export function GetPaid({
         </figure>
       ) : null}
 
-      {holdsUsdc ? <CashOut me={me} usdc={usdc} onChanged={onChanged} onNotice={onNotice} /> : null}
-
-      {IS_TESTNET ? (
-        <div className="getpaid__test">
-          <p className="getpaid__test-title">Test money</p>
-          {empty ? (
-            <p>
-              This account has no test XLM yet.{" "}
-              <button className="link-button" onClick={fund} disabled={busy !== null}>
-                {busy === "fund" ? "Asking Friendbot…" : "Get 10,000 test XLM"}
-              </button>
-            </p>
-          ) : (
-            <p>
-              {usdc > BigInt(0) ? "Need more test dollars? " : "No test USDC yet. "}
-              <button className="link-button" onClick={getUsdc} disabled={busy !== null || xlm === null}>
-                {busy === "usdc"
-                  ? "Swapping…"
-                  : holdsUsdc
-                    ? "Swap 500 XLM for test USDC"
-                    : "Turn on USDC and swap 500 XLM for it"}
-              </button>
-            </p>
-          )}
-          <p className="getpaid__fine">Testnet money has no value. It&apos;s here so you can try everything.</p>
-        </div>
-      ) : null}
     </section>
   );
 }
