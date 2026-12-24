@@ -4,6 +4,16 @@
 
 Built on Stellar with a single Soroban contract. Entry for Stellar Hacks: Full Orbit.
 
+**Try it now: [undo-lac.vercel.app](https://undo-lac.vercel.app)**. Press *Try it with test accounts*. No wallet or sign-up needed; it creates five test people on Stellar testnet for you.
+
+**Who it's for:** anyone who sends money to people they don't fully know yet. That's buying from a seller on Instagram or WhatsApp, paying a new landlord or a freelancer, or sending money home and worrying about a mistyped account. Undo is a payments app first and a crypto app second: the same flow works in digital dollars (USDC) or XLM, and cashes out to a bank.
+
+**Run it locally in one command** (no Rust needed, it uses the deployed testnet contract):
+
+```bash
+cd web && npm install && npm run dev   # then open http://localhost:3000
+```
+
 ## The problem
 
 Every push payment is final. Banks can rarely claw a transfer back, and crypto never can.
@@ -42,92 +52,93 @@ Nobody, including us, can move held money anywhere except back to the sender or 
 
 | | |
 |---|---|
-| Contract | `CB5J66PUCL5QK2MWFXFQEM53JR2RODKQPNKFS5XMQQE7TEJU2BHFN4LO` ([explorer](https://stellar.expert/explorer/testnet/contract/CB5J66PUCL5QK2MWFXFQEM53JR2RODKQPNKFS5XMQQE7TEJU2BHFN4LO)) |
-| Wasm hash | `2a1edd1e7db76e0f30e44e87f4f1bb6722e4929759bb7a7cf76828d61d918a09` |
-| Deploy transaction | [`8a96feb6…7b3e15`](https://stellar.expert/explorer/testnet/tx/8a96feb67972e3eedeacd848e602078e23acd6cec99b527fd48a0910ae7b3e15) |
+| Contract | `CBL62HI3WJ5RRHIYM6VQ6WXNTBPZCCXRUNOMBEQYTAYHCHDSDTAIINUH` ([explorer](https://stellar.expert/explorer/testnet/contract/CBL62HI3WJ5RRHIYM6VQ6WXNTBPZCCXRUNOMBEQYTAYHCHDSDTAIINUH)) |
+| Wasm hash | `70db7cae6a0e45549fe1a8a0365ff3bc2934507b07e814080fdd58ccd0713204` |
+| Deploy transaction | [`04fd9264…6f9a38`](https://stellar.expert/explorer/testnet/tx/04fd9264d84fa4062c90e99d55aaaa0935fe9ebf8c2afeeb3276f1cd0f6f9a38) |
+| Live app | [undo-lac.vercel.app](https://undo-lac.vercel.app) |
 | Tokens | XLM and Circle's test USDC, through their Stellar Asset Contracts |
 
-Real transactions from a run of the demo on this contract:
+Real transactions from testing the app on this contract, each checked on Horizon:
 
 | What happened | Transaction |
 |---|---|
-| Tunde sets up 2 USDC to Ada every minute, twice (`schedule`, with a USDC allowance for exactly 4) | [`370ee90d…c131c9`](https://stellar.expert/explorer/testnet/tx/370ee90d6a86a497ee32e54d69c3b5e29efa1818e2d68c6fa7b244e6f0c131c9) |
-| First instalment goes out, held for 30 seconds (`run_schedule`) | [`cc95a266…649d1a`](https://stellar.expert/explorer/testnet/tx/cc95a266a82cd1ed20f41db8f818ce071df0945445b268f2332266aef6649d1a) |
-| Its window closes and it lands with Ada (`release`) | [`f5ab1566…b35a7c`](https://stellar.expert/explorer/testnet/tx/f5ab1566e975bc81301092e944b7cb6ce68975db72e3ad6456fe3e0747b35a7c) |
-| Second and last instalment (`run_schedule`) | [`0ba26b54…47be05`](https://stellar.expert/explorer/testnet/tx/0ba26b54130d43a09744ea3906e4cff67e8c6688d7093ea51edeb16c8247be05) |
-| Tunde sets up 5 USDC a week to Mum (`schedule`) | [`75ae92b5…706bca`](https://stellar.expert/explorer/testnet/tx/75ae92b566474d98ef6ccd2c49ae767b063999e8fd6976dfe21290f49e706bca) |
-| …and stops it, withdrawing the allowance (`stop_schedule`) | [`677f84a1…e0f9d7`](https://stellar.expert/explorer/testnet/tx/677f84a16b9a78396c6d5e00255f3d5ea6c48d6ee456bbd21a00014c19e0f9d7) |
-| Tunde buys sneakers from `@adashoes`, 35 USDC held until they arrive (`send_protected`) | [`20508f05…3bc118`](https://stellar.expert/explorer/testnet/tx/20508f0555085bcca0088c38eedeebf4e8b9e96822346b83c9246e8f4b3bc118) |
-| They arrive; Tunde presses I got it and Ada is paid (`confirm`) | [`8797ccd9…b118ef`](https://stellar.expert/explorer/testnet/tx/8797ccd91e23b60f816e170c01a017cb019046e0369eeb46c81a6061abb118ef) |
-| Tunde splits a 90 USDC dinner with Mum and Ada (`request`, one per person) | [`12ac0a24…d939d8`](https://stellar.expert/explorer/testnet/tx/12ac0a24da7b492186fdcb93110b2384436983d0740c572649192f177cd939d8) |
-| Mum pays her share (`pay_request`) | [`c321e7b2…772048`](https://stellar.expert/explorer/testnet/tx/c321e7b2a07a0bed4512c89b9af6490183b6ebc352e61263cad5a49e0f772048) |
-| Undo Help has no USDC, buys it with XLM on the exchange, then pays Ada 5 USDC (`send`) | [`e97a846d…47ee38`](https://stellar.expert/explorer/testnet/tx/e97a846dd72c5e3ce74ba6a5062c284dbdb54d6fc1251790aa36c3f18147ee38) |
+| Tunde buys sandals from Ada, 10 USDC held until they arrive (`send_protected`) | [`ccb86347…c45ab4`](https://stellar.expert/explorer/testnet/tx/ccb863475acdc91fcd86404bdb949cb8e7c4cd7fd9a39a1ba13485a8c6c45ab4) |
+| They arrive; Tunde presses *I got it* and Ada is paid (`confirm`) | [`6f5df8f5…8fcc67`](https://stellar.expert/explorer/testnet/tx/6f5df8f5827cdead0000d41feb1b6274c642c6504a259f3aa835e023688fcc67) |
+| Tunde buys sneakers, 15 USDC held (`send_protected`) | [`b8d3dcf8…3be8f8`](https://stellar.expert/explorer/testnet/tx/b8d3dcf81b88eb9c22ef71b3e46fb40fc7ac8aa852bfa7fc2c4799a1733be8f8) |
+| Nothing arrives; Tunde reports a problem and says why (`dispute`) | [`490ec210…14e069`](https://stellar.expert/explorer/testnet/tx/490ec210406d74e52ac26ee7eabbecf42457a8fc64fe888030dadf939d14e069) |
+| Ada answers with a tracking number (`respond`) | [`9ef10371…8a52c4`](https://stellar.expert/explorer/testnet/tx/9ef103710fa312957415332bf514f951f999f3931ea002a9fb2dcc86478a52c4) |
+| Undo Help reads both sides and pays the seller (`settle`) | [`0f527be3…6225e5`](https://stellar.expert/explorer/testnet/tx/0f527be32fb1f34ff3cc63f75cc2ad68b6384b74055c6a1a9b38ab4ceb6225e5) |
+| Another purchase: Tunde reports the wrong item (`dispute`) | [`dd315282…d2920e`](https://stellar.expert/explorer/testnet/tx/dd31528237e4979151eb072a81fa47ff7da11e8f135abf041130b9994bd2920e) |
+| Undo Help refunds the buyer (`settle`) | [`fcadd4be…7f3f69`](https://stellar.expert/explorer/testnet/tx/fcadd4bea14b41ab34ca5a4af3bc2a249475d35a80ef246819c1657dfe7f3f69) |
+| Ada refunds an order she can't fill (`send_back`) | [`2f3be251…b9c988`](https://stellar.expert/explorer/testnet/tx/2f3be2511276e6ecef5c8d8d3175b79163c3846fc36de4eca731c02efbb9c988) |
+| A purchase nobody confirms: 5 USDC held for 10 minutes (`send_protected`) | [`f11912bc…e99582`](https://stellar.expert/explorer/testnet/tx/f11912bcd8797dcf0ce9f1c368f17f34531389df23303a85ac109efc37e99582) |
+| The deadline passes and the seller is paid (`release`) | [`7661576d…c80d0a`](https://stellar.expert/explorer/testnet/tx/7661576d3145b298a553b054cc341a505c57bdc0e390f47fcf122b3cc6c80d0a) |
+| Tunde asks Mum for 20 USDC (`request`) | [`51ae127b…8e37bd`](https://stellar.expert/explorer/testnet/tx/51ae127b2167460bdddad5fa76c4c50f6d18b2704d3701c105eeaf5c2c8e37bd) |
+| Mum pays it, with the usual undo window (`pay_request`) | [`e7287897…fa6b3c`](https://stellar.expert/explorer/testnet/tx/e7287897d64c00e3c741c8d3c588045de62935bd2303156461174d5053fa6b3c) |
+| Ada declines a request (`decline_request`) | [`1601b845…0d0bab`](https://stellar.expert/explorer/testnet/tx/1601b845bc500ace41daf64fc9b0fcd53833b8eb7ffb3616c8da96362e0d0bab) |
+| Tunde cancels a request before it's answered (`cancel_request`) | [`b9d2b8ff…39fa2f`](https://stellar.expert/explorer/testnet/tx/b9d2b8ff48d3b5affd127a4a0f8b12cf97c08532002537f445c684731339fa2f) |
+| Tunde splits a 60 USDC dinner three ways (`request`, one per person) | [`d598dba8…441d82`](https://stellar.expert/explorer/testnet/tx/d598dba896eed7dc633c77383952fcc6eb952a2ab617d4a495ba895762441d82) |
+| Ada pays her share (`pay_request`) | [`bbdc438a…8ed0e9`](https://stellar.expert/explorer/testnet/tx/bbdc438a0b2b12c0fbb1cb1fe70e77e7c1886ce1c5c8972e524c06fed68ed0e9) |
+| Tunde sets up 2 USDC to Ada every minute, twice (`schedule`) | [`4c3298f8…f804cb`](https://stellar.expert/explorer/testnet/tx/4c3298f872915ad430eede016ec372c0983740f90260668b09742830c4f804cb) |
+| The first instalment goes out, held for 30 seconds (`run_schedule`) | [`b99b3d8b…c61abf`](https://stellar.expert/explorer/testnet/tx/b99b3d8bfb06b1f87a6b6b9f7195839c8964f12f8000339a3e4bb456e8c61abf) |
 
-Earlier, on the first version of the contract (payments, undo, trust and standing only):
-
-| What happened | Transaction |
-|---|---|
-| Tunde turns on USDC (`change_trust`) | [`b74486f1…01fdc3`](https://stellar.expert/explorer/testnet/tx/b74486f1b362d5be9880e2021801feb141bf4b5f10e57bde519636b26301fdc3) |
-| Tunde swaps test XLM for test USDC on the Stellar exchange (`path_payment_strict_send`) | [`d2d175d2…79f20f`](https://stellar.expert/explorer/testnet/tx/d2d175d24065b603f56571cab3273a0d27c807703aa167b65d38f6f05679f20f) |
-| Tunde marks Mum as trusted (`set_trusted`) | [`6a66af82…fd575e`](https://stellar.expert/explorer/testnet/tx/6a66af827e3a820a93f4ca2aa8c15eb47a1fca90b068c22572e0587928fd575e) |
-| Mum pays Quick Deals NG 25 USDC, held (`send`) | [`2e5e2d92…336f25`](https://stellar.expert/explorer/testnet/tx/2e5e2d9284147f26f0e502ac59cc25dd7db221e9d6ce157a8bac65b191336f25) |
-| Mum takes it back (`undo`) | [`4edd60ec…8a75f4`](https://stellar.expert/explorer/testnet/tx/4edd60ecfb68ce5fea4311301adca372e6002c1422b420ae5f445929b48a75f4) |
-| Ada pays Quick Deals NG 25 USDC, held (`send`) | [`87d91dbe…d5ad73`](https://stellar.expert/explorer/testnet/tx/87d91dbe8ccf292d4133315c5cf0e33a568f1ca08c88f73330db5570f1d5ad73) |
-| Ada takes it back (`undo`) | [`38e1fab1…a9f989`](https://stellar.expert/explorer/testnet/tx/38e1fab1fc58cab4a9dda4b0b1986c5fb0c52a8671b1a8ff4670b4781ca9f989) |
-| Tunde pays Quick Deals NG 40 USDC despite the warning, held (`send`) | [`2ad50495…a19482`](https://stellar.expert/explorer/testnet/tx/2ad50495d49066b271af9636a7ea319c402a419b78d1289072605dd682a19482) |
-| Tunde presses Undo, the 40 USDC comes home (`undo`) | [`80b16f5e…803b45`](https://stellar.expert/explorer/testnet/tx/80b16f5e6c4212d7cfcee0219e40f7a9e7bb55e0c4582127f40b637f58803b45) |
-| Tunde pays Mum 20 USDC, lands instantly because she is trusted (`send`) | [`3b6d145f…603d84`](https://stellar.expert/explorer/testnet/tx/3b6d145fa858072d1fd130bb0a34874aee9709fce2adf9b1db47922b12603d84) |
-| Tunde pays Ada 120.50 USDC with a 1-minute window (`send`) | [`fbf44659…d91120`](https://stellar.expert/explorer/testnet/tx/fbf446593a94eb3bd726a3580333f91d974bf31c93c968646fb23a1111d91120) |
-| Window closes, the 120.50 USDC is released to Ada (`release`) | [`3c01447b…be2a34`](https://stellar.expert/explorer/testnet/tx/3c01447bc7d1c095520e264dc0943caa9ad3aeaea8987150901c011c7fbe2a34) |
-| Tunde pays Ada 15 USDC, held (`send`) | [`5e2a53d1…67463e`](https://stellar.expert/explorer/testnet/tx/5e2a53d1ea95a623d0cf20f98422891fdfaf2b16e5c831782cf89a709167463e) |
-| Ada says "not for me" and sends it back (`send_back`) | [`5461792e…3b3f6d`](https://stellar.expert/explorer/testnet/tx/5461792e005ee218558f62dc91c496754c9864be8d8e8e8e696b6a98903b3f6d) |
+Earlier versions of the contract, with their own demo runs, are [CB5J66PU…N4LO](https://stellar.expert/explorer/testnet/contract/CB5J66PUCL5QK2MWFXFQEM53JR2RODKQPNKFS5XMQQE7TEJU2BHFN4LO) (schedules, usernames, swaps) and [CBZQHKH3…AMBLGU](https://stellar.expert/explorer/testnet/contract/CBZQHKH36WNII7BO5N36NVYXH53T3YILSMRZOUHVBR2ZABYCMOAMBLGU) (undo, trust and standing). See the git history for their transaction lists.
 
 ## Try it
 
-Run the app (see How to run) and press **Create the test people**. It creates five people on testnet, funds them from Friendbot, gives each a username and gives one of them a history:
+Open [the live app](https://undo-lac.vercel.app/app) (or run it, see How to run) and press **Create the test people**. It creates five people on testnet, funds them from Friendbot, gives each a username (with a short suffix, since usernames are shared by everyone, for example `@tunde_4k2p`) and gives one of them a history. It takes under a minute:
 
-- **Tunde** (`@tunde`): you.
-- **Mum** (`@mum`): Tunde trusts her, so payments to her land instantly.
-- **Ada** (`@adashoes`): sells shoes online; Tunde has never paid her.
-- **Quick Deals NG** (`@quickdeals`): Mum and Ada have both paid it and taken the money back.
-- **Undo Help** (`@undohelp`): the referee for protected purchases.
+- **Tunde**: you.
+- **Mum**: Tunde trusts her, so payments to her land instantly.
+- **Ada**: sells shoes online; Tunde has never paid her.
+- **Quick Deals NG**: Mum and Ada have both paid it and taken the money back.
+- **Undo Help**: the referee for protected purchases.
+
+Tap anyone at the top of the app to see their side.
 
 Things to try:
 
 - Pay Quick Deals NG and read the warning, then press Undo. Pay Mum and it lands at once.
-- Pay `@adashoes` for some sneakers with **Until it arrives**. Tap Ada at the top to see it waiting for her. Back as Tunde, press **Report a problem**, then switch to Undo Help and decide.
+- Pay Ada for some sneakers with **Until it arrives**. Tap Ada at the top to see it waiting for her. Back as Tunde, press **Report a problem**, then switch to Undo Help and decide.
 - **Request** tab: split a dinner bill with Mum and Ada, then switch to Mum and pay it.
-- Send Mum 5 USDC **every minute**, 3 times, and watch the instalments go out.
+- **Repeat** tab: send Ada 2 USDC **every minute**, 3 times, and watch the instalments go out.
 - As Undo Help (who has no USDC), pay Ada in USDC: the app swaps XLM for it first.
-- **Get paid** tab: claim a username, or cash out to the test bank.
+- **Get paid** tab: your username, address, payment link and QR code.
+- Under the balance: **Cash out to a bank** through Stellar's test anchor, or **Get test money**.
 
 You can also connect a Freighter wallet on testnet instead.
 
 ## How to run
 
-You need Rust, Node 20+ and the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) version 30 or newer (`brew install stellar-cli` or `cargo install --locked stellar-cli`).
+**Quickest: the live app**, [undo-lac.vercel.app](https://undo-lac.vercel.app). Nothing to install.
+
+**Run the web app locally** against the deployed testnet contract. You need Node 20 or newer, and nothing else:
 
 ```bash
-# 1. Test, build and deploy the contract to testnet.
-#    Writes deployments/testnet.json and web/.env.local.
-./scripts/deploy.sh
-
-# 2. Run the web app
 cd web
 npm install
 npm run dev            # http://localhost:3000
-
-# 3. Optional: release payments for everyone when their window closes
-npm run keeper
 ```
 
-Contract tests on their own:
+`web/.env` already points at the deployed contract, so there's nothing to configure. No secrets are involved: the test people's keys are made in your browser and stay there.
+
+**Deploy your own copy of the contract.** You also need Rust and the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) version 30 or newer (`brew install stellar-cli` or `cargo install --locked stellar-cli`):
 
 ```bash
-cargo test
+./scripts/deploy.sh    # tests, builds and deploys; writes web/.env.local, which overrides web/.env
+cd web && npm run dev
 ```
 
-To work on the interface with no network at all, `npm run preview` runs the app against an in-memory copy of the contract's rules.
+**Other commands:**
+
+```bash
+cargo test             # the 22 contract tests
+cd web
+npm run keeper         # releases due payments and runs due repeating payments, for everyone
+npm run preview        # the app against an in-memory copy of the contract's rules, no network at all
+```
+
+Environment variables (all public, all in `web/.env`): `NEXT_PUBLIC_UNDO_CONTRACT_ID`, `NEXT_PUBLIC_STELLAR_RPC_URL`, `NEXT_PUBLIC_STELLAR_NETWORK`, and optionally `NEXT_PUBLIC_STELLAR_RPC_FALLBACKS` (comma-separated; on testnet it defaults to Gateway.fm's public RPC, used when the main one is slow).
 
 ## Contract
 
@@ -171,6 +182,7 @@ Every state change emits an event (`held`, `instant`, `undone`, `delivered`, `re
 - Contacts live in the browser you saved them in. Moving them between devices is future work.
 - **The referee is trusted** for the purchases that name them. They can only choose between buyer and seller, never take the money, but a production version would offer referees with a public track record, or a panel.
 - Cash-out uses Stellar's test anchor on testnet. On mainnet you'd point it at a licensed anchor for the country (for example MoneyGram Access, or a local partner), each with its own fees, limits and identity checks.
+- Nothing in the app is mocked: every button sends a real testnet transaction. The only stand-ins are the test people themselves, Undo Help as the referee, and Stellar's test anchor as the bank.
 - This is a testnet prototype and hasn't been audited.
 
 ## License
