@@ -46,6 +46,17 @@ async function signIn(signer: Signer, toml: Toml): Promise<string> {
   return body.token;
 }
 
+/** The smallest and largest amount the anchor will cash out, if it says. */
+export async function cashOutLimits(asset: Token): Promise<{ min: number | null; max: number | null }> {
+  const toml = await discover();
+  const info = (await (await fetch(`${toml.sep24}/info`)).json()) as {
+    withdraw?: Record<string, { enabled?: boolean; min_amount?: number; max_amount?: number }>;
+  };
+  const code = asset.asset?.getCode() ?? asset.code;
+  const w = info.withdraw?.[code];
+  return { min: w?.min_amount ?? null, max: w?.max_amount ?? null };
+}
+
 export interface Withdrawal {
   id: string;
   /** The anchor's form, where you enter bank details. */

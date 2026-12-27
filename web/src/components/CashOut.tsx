@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { api, IS_PREVIEW, type Signer } from "@/lib/api";
-import { ANCHOR_DOMAIN, checkCashOut, describe, startCashOut, type Withdrawal, type WithdrawalStatus } from "@/lib/cashout";
+import { ANCHOR_DOMAIN, cashOutLimits, checkCashOut, describe, startCashOut, type Withdrawal, type WithdrawalStatus } from "@/lib/cashout";
 import { TOKENS } from "@/lib/config";
 import { formatBalance, toStroops } from "@/lib/format";
 
@@ -33,9 +33,26 @@ export function CashOut({
   const paying = useRef(false);
   const popup = useRef<Window | null>(null);
 
+  const [limits, setLimits] = useState<{ min: number | null; max: number | null }>({ min: null, max: null });
+  useEffect(() => {
+    if (IS_PREVIEW) return;
+    let live = true;
+    cashOutLimits(USDC)
+      .then((l) => live && setLimits(l))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  const min = limits.min ?? 1;
+  const max = limits.max;
+
   const stroops = toStroops(amount);
+  const value = stroops === null ? null : Number(stroops) / 1e7;
   const tooMuch = stroops !== null && stroops > usdc;
-  const canStart = stroops !== null && stroops >= BigInt(10_000_000) && !tooMuch && !busy && !w;
+  const overLimit = value !== null && max !== null && value > max;
+  const underLimit = value !== null && value < min;
+  const canStart = stroops !== null && !underLimit && !overLimit && !tooMuch && !busy && !w;
 
   async function start() {
     if (!canStart) return;
@@ -135,9 +152,11 @@ export function CashOut({
           <p className="field__help">
             {tooMuch
               ? "That's more USDC than you have."
-              : stroops !== null && stroops < BigInt(10_000_000)
-                ? "The minimum is 1 USDC."
-                : `You have ${formatBalance(usdc)} USDC.`}
+              : overLimit
+                ? `The bank partner takes at most ${max} USDC at a time.`
+                : underLimit
+                  ? `The minimum is ${min} USDC.`
+                  : `You have ${formatBalance(usdc)} USDC.${max !== null ? ` The bank partner takes ${min} to ${max} USDC at a time.` : ""}`}
           </p>
         </>
       ) : (
