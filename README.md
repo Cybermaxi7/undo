@@ -58,7 +58,7 @@ Nobody, including us, can move held money anywhere except back to the sender or 
 | Live app | [undo-lac.vercel.app](https://undo-lac.vercel.app) |
 | Tokens | XLM and Circle's test USDC, through their Stellar Asset Contracts |
 
-Real transactions from testing the app on this contract, each checked on Horizon:
+Real transactions from testing the app on this contract, each checked on Horizon. Cash out to the test anchor was also run end to end on the live app (10 USDC in, 9 paid out after the anchor's fee):
 
 | What happened | Transaction |
 |---|---|
@@ -81,6 +81,12 @@ Real transactions from testing the app on this contract, each checked on Horizon
 | Ada pays her share (`pay_request`) | [`bbdc438a…8ed0e9`](https://stellar.expert/explorer/testnet/tx/bbdc438a0b2b12c0fbb1cb1fe70e77e7c1886ce1c5c8972e524c06fed68ed0e9) |
 | Tunde sets up 2 USDC to Ada every minute, twice (`schedule`) | [`4c3298f8…f804cb`](https://stellar.expert/explorer/testnet/tx/4c3298f872915ad430eede016ec372c0983740f90260668b09742830c4f804cb) |
 | The first instalment goes out, held for 30 seconds (`run_schedule`) | [`b99b3d8b…c61abf`](https://stellar.expert/explorer/testnet/tx/b99b3d8bfb06b1f87a6b6b9f7195839c8964f12f8000339a3e4bb456e8c61abf) |
+| On the live app: Tunde sets up 2 USDC to Ada every minute, twice (`schedule`) | [`94d12cda…95ab42`](https://stellar.expert/explorer/testnet/tx/94d12cda0dfe85d6a574711657129f8ddcdc03aac596c5d9a2dbf7618295ab42) |
+| First instalment (`run_schedule`) | [`a463876f…d2ef4c`](https://stellar.expert/explorer/testnet/tx/a463876f3550fec056fd26adc0a286380c3cbd43e3d07a22fd8f488547d2ef4c) |
+| Second and last instalment (`run_schedule`) | [`5286c0ba…978226`](https://stellar.expert/explorer/testnet/tx/5286c0baa71f9d5d8b3a887d3052490f93355d707e27b55c0490f3b5bf978226) |
+| Tunde sets up 5 USDC a week to Mum (`schedule`) | [`d4087c6e…019cb7`](https://stellar.expert/explorer/testnet/tx/d4087c6e3a857388fc0d204da6208b591e1f5f43bf7acb39784fd38153019cb7) |
+| …and stops it, withdrawing the allowance (`stop_schedule`) | [`b2e3a4cc…44d889`](https://stellar.expert/explorer/testnet/tx/b2e3a4cc118c471957d254c3f51d1bbb51384e3f5adaa16c8ac17a379944d889) |
+| Undo Help has no USDC, buys it with XLM on the exchange, then pays Ada 5 USDC (`send`) | [`d0f1daae…164f4a`](https://stellar.expert/explorer/testnet/tx/d0f1daaedc5ff3ca2d500aa1d203c6693941c0d535e34e299b4d1bbb9a164f4a) |
 
 Earlier versions of the contract, with their own demo runs, are [CB5J66PU…N4LO](https://stellar.expert/explorer/testnet/contract/CB5J66PUCL5QK2MWFXFQEM53JR2RODKQPNKFS5XMQQE7TEJU2BHFN4LO) (schedules, usernames, swaps) and [CBZQHKH3…AMBLGU](https://stellar.expert/explorer/testnet/contract/CBZQHKH36WNII7BO5N36NVYXH53T3YILSMRZOUHVBR2ZABYCMOAMBLGU) (undo, trust and standing). See the git history for their transaction lists.
 
