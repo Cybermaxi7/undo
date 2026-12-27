@@ -765,20 +765,39 @@ export function swapXlmFor(signer: Signer, token: Token, xlm: string) {
  * How much XLM it takes to end up with exactly `amount` of `token`, from
  * Stellar's built-in exchange. Null if there's no route.
  */
-export async function quoteXlmFor(token: Token, amount: bigint): Promise<bigint | null> {
-  if (!token.asset) return amount;
+type PathRecord = {
+  source_amount: string;
+  path: { asset_type: string; asset_code?: string; asset_issuer?: string }[];
+};
+
+/** Horizon's cheapest way to pay `amount` of `token` with XLM, best first. */
+async function bestPath(token: Token, amount: bigint): Promise<PathRecord | null> {
+  if (!token.asset) return null;
   const url = `${HORIZON_URL}/paths/strict-receive?source_assets=native&destination_asset_type=credit_alphanum4&destination_asset_code=${token.asset.getCode()}&destination_asset_issuer=${token.asset.getIssuer()}&destination_amount=${toDecimal(amount)}`;
   const res = await fetch(url);
   if (!res.ok) return null;
-  const body = (await res.json()) as { _embedded?: { records?: { source_amount: string }[] } };
-  const best = body._embedded?.records?.[0]?.source_amount;
-  if (!best) return null;
-  return BigInt(Math.round(Number(best) * 1e7));
+  const body = (await res.json()) as { _embedded?: { records?: PathRecord[] } };
+  return body._embedded?.records?.[0] ?? null;
 }
 
-/** Buy exactly `amount` of `token` with XLM, spending at most `maxXlm`. */
-export function buyExact(signer: Signer, token: Token, amount: bigint, maxXlm: bigint) {
+export async function quoteXlmFor(token: Token, amount: bigint): Promise<bigint | null> {
+  if (!token.asset) return amount;
+  const best = await bestPath(token, amount);
+  if (!best) return null;
+  return BigInt(Math.round(Number(best.source_amount) * 1e7));
+}
+
+/**
+ * Buy exactly `amount` of `token` with XLM, spending at most `maxXlm`. It takes
+ * the same route the quote priced: often that hops through another asset, and
+ * the direct XLM to USDC market alone can cost several times more.
+ */
+export async function buyExact(signer: Signer, token: Token, amount: bigint, maxXlm: bigint) {
   if (!token.asset) throw new Error("Nothing to buy for XLM itself.");
+  const best = await bestPath(token, amount);
+  const path = (best?.path ?? []).map((a) =>
+    a.asset_type === "native" ? Asset.native() : new Asset(a.asset_code!, a.asset_issuer!),
+  );
   return submitClassic(signer, [
     Operation.pathPaymentStrictReceive({
       sendAsset: Asset.native(),
@@ -786,7 +805,7 @@ export function buyExact(signer: Signer, token: Token, amount: bigint, maxXlm: b
       destination: signer.address,
       destAsset: token.asset,
       destAmount: toDecimal(amount),
-      path: [],
+      path,
     }),
   ]);
 }
