@@ -6,6 +6,8 @@ Built on Stellar with a single Soroban contract. Entry for Stellar Hacks: Full O
 
 **Try it now: [undo-lac.vercel.app](https://undo-lac.vercel.app)**. Press *Try it with test accounts*. No wallet or sign-up needed; it creates five test people on Stellar testnet for you.
 
+**Watch it: [4-minute demo](https://youtu.be/qhEOILH1geY)**, a live run of every feature on testnet.
+
 **Who it's for:** anyone who sends money to people they don't fully know yet. That's buying from a seller on Instagram or WhatsApp, paying a new landlord or a freelancer, or sending money home and worrying about a mistyped account. Undo is a payments app first and a crypto app second: the same flow works in digital dollars (USDC) or XLM, and cashes out to a bank.
 
 **Run it locally in one command** (no Rust needed, it uses the deployed testnet contract):
@@ -56,6 +58,7 @@ Nobody, including us, can move held money anywhere except back to the sender or 
 | Wasm hash | `70db7cae6a0e45549fe1a8a0365ff3bc2934507b07e814080fdd58ccd0713204` |
 | Deploy transaction | [`04fd9264…6f9a38`](https://stellar.expert/explorer/testnet/tx/04fd9264d84fa4062c90e99d55aaaa0935fe9ebf8c2afeeb3276f1cd0f6f9a38) |
 | Live app | [undo-lac.vercel.app](https://undo-lac.vercel.app) |
+| Demo video | [youtu.be/qhEOILH1geY](https://youtu.be/qhEOILH1geY) |
 | Tokens | XLM and Circle's test USDC, through their Stellar Asset Contracts |
 
 Real transactions from testing the app on this contract, each checked on Horizon. Cash out to the test anchor was also run end to end on the live app (10 USDC in, 9 paid out after the anchor's fee):
